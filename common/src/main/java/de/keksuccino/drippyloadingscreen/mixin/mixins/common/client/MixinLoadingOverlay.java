@@ -3,6 +3,8 @@ package de.keksuccino.drippyloadingscreen.mixin.mixins.common.client;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.platform.GlConst;
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
@@ -55,9 +57,11 @@ public class MixinLoadingOverlay {
     @Unique private float cachedBackgroundOpacityDrippy = 1.0F;
     @Unique private float cachedElementOpacityDrippy = 1.0F;
     @Unique private double cachedOverlayScaleDrippy = 1.0D;
+    @Unique private int framebufferBeforeFinishDrippy = -1;
 
     @Shadow private float currentProgress;
     @Shadow private long fadeInStart;
+    @Shadow private long fadeOutStart;
     @Shadow @Final private boolean fadeIn;
 
     @Inject(method = "<init>", at = @At("RETURN"))
@@ -83,6 +87,7 @@ public class MixinLoadingOverlay {
     @Inject(method = "render", at = @At("RETURN"))
     private void afterRenderDrippy(GuiGraphics graphics, int mouseX, int mouseY, float partial, CallbackInfo info) {
 
+        this.restoreFramebufferAfterFinishDrippy();
         if (this.shouldRenderVanillaDrippy()) return;
 
         MixinCache.cachedCurrentLoadingScreenProgress = this.currentProgress;
@@ -150,6 +155,24 @@ public class MixinLoadingOverlay {
         EventHandler.INSTANCE.postEvent(new CloseScreenEvent(drippyOverlayScreen, null));
     }
 
+    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/packs/resources/ReloadInstance;checkExceptions()V"))
+    private void before_ReloadInstance_checkExceptions_in_render_Drippy(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo info) {
+        // Runs right before the overlay calls its finish callback and initializes the next screen, see restoreFramebufferAfterFinishDrippy()
+        if (this.shouldRenderVanillaDrippy()) return;
+        this.framebufferBeforeFinishDrippy = GlStateManager.getBoundFramebuffer();
+    }
+
+    /**
+     * @reason Starts the fade-out timer again once loading finished and the next screen got initialized. Mods can do heavy work there, like Iris,
+     * which compiles its shader pack when the title screen gets initialized for the first time. Forge and NeoForge start the fade-out timer before that work,
+     * so without this, the whole fade-out would be over before the next frame and the loading screen would vanish without fading out.
+     */
+    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/Screen;init(Lnet/minecraft/client/Minecraft;II)V", shift = At.Shift.AFTER))
+    private void after_Screen_init_in_render_Drippy(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo info) {
+        if (this.shouldRenderVanillaDrippy()) return;
+        this.fadeOutStart = Util.getMillis();
+    }
+
     @Inject(method = "drawProgressBar", at = @At("HEAD"), cancellable = true)
     private void cancelOriginalProgressBarRenderingDrippy(GuiGraphics graphics, int minX, int minY, int maxX, int maxY, float opacity, CallbackInfo info) {
         if (!this.shouldRenderVanillaDrippy()) {
@@ -184,6 +207,24 @@ public class MixinLoadingOverlay {
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
         RenderSystem.enableBlend();
+    }
+
+    /**
+     * Binds the framebuffer again that was bound before the overlay called its finish callback and initialized the next screen.<br>
+     * Mods can bind their own framebuffers there without binding the old one again. Iris does that when it creates its shader pipeline in the first title screen init
+     * on GPUs without direct state access (<a href="https://github.com/IrisShaders/Iris/issues/3518">Iris#3518</a>). Everything Drippy renders in that frame would then
+     * end up in that framebuffer, so the frame would only show the clear color of the vanilla loading screen.<br>
+     * This only binds a framebuffer if the bound one actually changed, so it does nothing when no mod leaves another framebuffer bound.
+     * It needs to run before Drippy renders the overlay in the frame the overlay finished in.
+     */
+    @Unique
+    private void restoreFramebufferAfterFinishDrippy() {
+        if (this.framebufferBeforeFinishDrippy < 0) return;
+        int framebuffer = this.framebufferBeforeFinishDrippy;
+        this.framebufferBeforeFinishDrippy = -1;
+        if (GlStateManager.getBoundFramebuffer() != framebuffer) {
+            GlStateManager._glBindFramebuffer(GlConst.GL_FRAMEBUFFER, framebuffer);
+        }
     }
 
     @Unique
