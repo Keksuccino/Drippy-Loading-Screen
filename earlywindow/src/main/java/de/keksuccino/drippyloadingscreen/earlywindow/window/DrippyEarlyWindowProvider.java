@@ -2,6 +2,7 @@ package de.keksuccino.drippyloadingscreen.earlywindow.window;
 
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyLoadingOptions;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyLoadingOptionsLoader;
+import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyWindowLaunchSize;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.sync.EarlyWindowReferenceSizeStore;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader.LoadedTexture;
@@ -140,7 +141,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         this.assetIndex = arguments.get("assetIndex");
         this.vulkanBackendRequested = isVulkanBackendRequested(arguments);
 
-        setupWindow();
+        setupWindow(arguments.getArguments());
         startRenderThread();
         this.ticker = this::pollEvents;
     }
@@ -159,24 +160,20 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         StartupNotificationManager.modLoaderConsumer().ifPresent(consumer -> consumer.accept("Starting NeoForge " + version));
     }
 
-    private void setupWindow() {
+    private void setupWindow(String[] arguments) {
         GLFWErrorCallback.createPrint(System.err).set();
         if (!GLFW.glfwInit()) {
             throw new IllegalStateException("[DRIPPY LOADING SCREEN] Failed to initialize GLFW for Drippy early window!");
         }
 
-        int configuredWidth = Math.max(1, FMLConfig.getIntConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_WIDTH));
-        int configuredHeight = Math.max(1, FMLConfig.getIntConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_HEIGHT));
-        if (this.options.windowWidthOverride() != -1) {
-            configuredWidth = Math.max(1, this.options.windowWidthOverride());
-        }
-        if (this.options.windowHeightOverride() != -1) {
-            configuredHeight = Math.max(1, this.options.windowHeightOverride());
-        }
-        this.windowWidth = configuredWidth;
-        this.windowHeight = configuredHeight;
-        this.baseWindowWidth = configuredWidth;
-        this.baseWindowHeight = configuredHeight;
+        int configuredWidth = FMLConfig.getIntConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_WIDTH);
+        int configuredHeight = FMLConfig.getIntConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_HEIGHT);
+        boolean configuredMaximized = FMLConfig.getBoolConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_MAXIMIZED);
+        EarlyWindowLaunchSize launchSize = EarlyWindowLaunchSize.resolve(arguments, configuredWidth, configuredHeight, configuredMaximized, this.options.windowWidthOverride(), this.options.windowHeightOverride());
+        this.windowWidth = launchSize.width();
+        this.windowHeight = launchSize.height();
+        this.baseWindowWidth = launchSize.referenceWidth();
+        this.baseWindowHeight = launchSize.referenceHeight();
         EarlyWindowReferenceSizeStore.persist(this.drippyConfigDirectory, this.baseWindowWidth, this.baseWindowHeight);
 
         GLFW.glfwDefaultWindowHints();
@@ -198,6 +195,10 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         }
 
         centerWindow();
+        if (launchSize.maximized()) {
+            GLFW.glfwMaximizeWindow(this.window);
+            updateWindowBounds();
+        }
         GLFW.glfwMakeContextCurrent(this.window);
         updateFramebufferFromWindow();
         GLFW.glfwSetFramebufferSizeCallback(this.window, (handle, width, height) -> {
@@ -397,10 +398,14 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         }
 
         GLFW.glfwSetWindowPos(replacementWindow, this.windowX, this.windowY);
+        boolean maximized = oldWindow != 0L && GLFW.glfwGetWindowAttrib(oldWindow, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE;
         if (oldWindow != 0L) {
             GLFW.glfwDestroyWindow(oldWindow);
         }
         GLFW.glfwShowWindow(replacementWindow);
+        if (maximized) {
+            GLFW.glfwMaximizeWindow(replacementWindow);
+        }
         this.window = replacementWindow;
         return replacementWindow;
     }
