@@ -3,6 +3,7 @@ package de.keksuccino.drippyloadingscreen.earlywindow.window;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyLoadingOptions;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyLoadingOptionsLoader;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyWindowLaunchSize;
+import de.keksuccino.drippyloadingscreen.earlywindow.window.offscreen.EarlyWindowFrameCapture;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.offscreen.EarlyWindowOffscreenMode;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.overlay.EarlyWindowLoadingOverlayFactory;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.sync.EarlyWindowReferenceSizeStore;
@@ -93,6 +94,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     private Thread renderThread;
     private GLCapabilities renderCapabilities;
     private EarlyWindowCoreRenderer coreRenderer;
+    private EarlyWindowFrameCapture frameCapture;
     private final ConcurrentLinkedQueue<PendingTextureUpload> pendingWebTextures = new ConcurrentLinkedQueue<>();
     private HttpClient httpClient;
 
@@ -304,6 +306,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
             GL.setCapabilities(this.renderCapabilities);
             this.glVersion = Optional.ofNullable(GL11.glGetString(GL11.GL_VERSION)).orElse(this.glVersion);
             this.coreRenderer = new EarlyWindowCoreRenderer();
+            this.frameCapture = EarlyWindowFrameCapture.createIfRequested();
             GLFW.glfwSwapInterval(1);
             loadTextures();
             this.lastProgressSampleNanos = System.nanoTime();
@@ -382,6 +385,10 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
             this.coreRenderer.close();
             this.coreRenderer = null;
         }
+        if (this.frameCapture != null) {
+            this.frameCapture.close();
+            this.frameCapture = null;
+        }
     }
 
     @Override
@@ -401,6 +408,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         processPendingWebTextures();
         updateProgressMetrics();
         this.currentFrameTimestampNanos = System.nanoTime();
+        boolean capturing = this.frameCapture != null && this.frameCapture.beginCaptureIfDue(this.framebufferWidth, this.framebufferHeight, this.currentFrameTimestampNanos);
 
         GL11.glViewport(0, 0, this.framebufferWidth, this.framebufferHeight);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
@@ -420,6 +428,9 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
 
         this.coreRenderer.endFrame();
         GL11.glDisable(GL11.GL_BLEND);
+        if (capturing) {
+            this.frameCapture.finishCapture();
+        }
     }
 
     private void renderBackgroundLayer() {
