@@ -14,6 +14,7 @@ import de.keksuccino.fancymenu.customization.layer.ScreenCustomizationLayerHandl
 import de.keksuccino.fancymenu.events.screen.*;
 import de.keksuccino.fancymenu.util.event.acara.EventHandler;
 import de.keksuccino.fancymenu.util.rendering.RenderingUtils;
+import de.keksuccino.fancymenu.util.rendering.ui.UIBase;
 import de.keksuccino.fancymenu.util.window.WindowHandler;
 import de.keksuccino.konkrete.rendering.GuiUtils;
 import net.minecraft.client.Minecraft;
@@ -48,6 +49,7 @@ public class MixinLoadingOverlay {
     @Unique private int lastScreenHeightDrippy = 0;
     @Unique private float cachedBackgroundOpacityDrippy = 1.0F;
     @Unique private float cachedElementOpacityDrippy = 1.0F;
+    @Unique private double cachedOverlayScaleDrippy = 1.0D;
 
     @Shadow private float currentProgress;
     @Shadow private long fadeInStart;
@@ -82,9 +84,22 @@ public class MixinLoadingOverlay {
             getDrippyOverlayScreen().tick();
             EventHandler.INSTANCE.postEvent(new ScreenTickEvent.Post(getDrippyOverlayScreen()));
 
-            EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Pre(getDrippyOverlayScreen(), graphics, mouseX, mouseY, partial));
-            getDrippyOverlayScreen().extractRenderStateWithTooltipAndSubtitles(graphics, mouseX, mouseY, partial);
-            EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Post(getDrippyOverlayScreen(), graphics, mouseX, mouseY, partial));
+            // The overlay is laid out in its own GUI scale (see initOverlayScreenDrippy()), but the window can have another GUI scale while the overlay is active,
+            // for example when a layout of the screen behind the overlay forces one. The whole GUI frame gets drawn with the projection of the window's GUI scale,
+            // so the overlay gets scaled to its own GUI scale through the pose. Never also set the window's GUI scale to the overlay scale here: FancyMenu draws
+            // pixel-precise stuff (like smooth image elements) with the window's GUI scale times the pose scale, which would then apply the overlay scale twice.
+            float renderScale = UIBase.calculateFixedRenderScale((float) this.cachedOverlayScaleDrippy);
+            int overlayMouseX = (int) (mouseX / renderScale);
+            int overlayMouseY = (int) (mouseY / renderScale);
+            graphics.pose().pushMatrix();
+            try {
+                graphics.pose().scale(renderScale, renderScale);
+                EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Pre(getDrippyOverlayScreen(), graphics, overlayMouseX, overlayMouseY, partial));
+                getDrippyOverlayScreen().extractRenderStateWithTooltipAndSubtitles(graphics, overlayMouseX, overlayMouseY, partial);
+                EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Post(getDrippyOverlayScreen(), graphics, overlayMouseX, overlayMouseY, partial));
+            } finally {
+                graphics.pose().popMatrix();
+            }
 
         });
 
@@ -227,6 +242,7 @@ public class MixinLoadingOverlay {
                 if (!resize) {
                     EventHandler.INSTANCE.postEvent(new OpenScreenPostInitEvent(getDrippyOverlayScreen()));
                 }
+                this.cachedOverlayScaleDrippy = WindowHandler.getGuiScale();
                 WindowHandler.setGuiScale(scale);
             } catch (Exception ex) {
                 LOGGER_DRIPPY.error("[DRIPPY LOADING SCREEN] Error while initializing Drippy's overlay screen!", ex);
