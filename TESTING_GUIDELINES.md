@@ -31,8 +31,8 @@ JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offscreen_client.sh neoforge
   overwrite each other's config backups and game files. The script compiles the loader before waiting for the lock.
 - For (Neo)Forge, it also sets `earlyWindowControl = false` in `<game directory>/config/fml.toml` for the run.
   The early loading window opens before any mod code runs, so the FML config is the only way to keep it closed.
-  This also keeps Drippy's own early loading window (the `earlywindow` module) closed, so off-screen clients can't test it.
-  Report it as unverified when a change touches it.
+  This also keeps Drippy's own early loading window (the `earlywindow` module) closed. To test that window, see
+  "Testing the early loading window" below.
 - It sets `soundCategory_master:0.0` in `<game directory>/options.txt` for the run, so test clients stay silent.
 - All of these files get restored when the script exits.
 - The game log contains `[DRIPPY LOADING SCREEN] Off-screen test client mode is active!` when the mode works.
@@ -49,6 +49,32 @@ JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offscreen_client.sh neoforge
 - `MixinWindow` creates the game window with the `SDL_WINDOW_HIDDEN` flag, and keeps it windowed, because SDL shows fullscreen windows.
 - `MixinInputConstants` skips the game's mouse grab and release. SDL would move the real cursor even for the hidden window,
   for example when a test enters or leaves a world.
+
+### Testing the early loading window
+
+```bash
+DRIPPY_TEST_EARLY_WINDOW=true JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offscreen_client.sh neoforge
+```
+
+- With `DRIPPY_TEST_EARLY_WINDOW=true`, the script sets `earlyWindowControl = true` and `earlyWindowProvider = "drippy_early_window"`
+  in `<game directory>/config/fml.toml` for the run instead, so NeoForge opens Drippy's early window. The NeoForge client task copies
+  the current `earlywindow` jar into the `mods` folder of the game directory before every launch.
+- The early window opens before any mod code or mixin runs, so it has its own off-screen mode
+  (`earlywindow/.../window/offscreen/EarlyWindowOffscreenMode`). It reads the same `DRIPPY_TEST_OFFSCREEN` variable and only works in
+  a development launch. It disables the macOS menu bar before its GLFW init, creates the window hidden and unfocused, keeps it windowed
+  and only logs its error dialogs. NeoForge hands this window over to Minecraft, so the game window stays hidden too, even when
+  Drippy's own mod doesn't get loaded.
+- The game log contains `[DRIPPY LOADING SCREEN] Off-screen test client mode is active! The early loading window stays hidden and unfocused.`
+  when the mode works.
+- The mode has no frame capture yet, because the early window renders straight into the default framebuffer of its hidden window.
+- To test failed mod loading, use a separate game directory and put a mod with a missing dependency into its `mods` folder, for example
+  a jar that only contains a `META-INF/neoforge.mods.toml` with `modLoader = "lowcodefml"` and a required dependency on a mod that
+  doesn't exist.
+  NeoForge then shows its fatal error screen in the early window (`ErrorDisplay.fatal`) and never starts Minecraft, so no Drippy
+  code (and no test code) runs in the game. `jstack <game pid>` shows the main thread in `ErrorDisplay.fatal` while that screen is open.
+  Check the game log and the `crash-reports` folder, then stop the Java process of the game. Remove the test mod afterwards.
+- The FML version of the current NeoForge version (12.0.0) never loads an early window provider, so neither NeoForge's nor Drippy's
+  early window opens, no matter what the FML config says.
 
 ### Writing in-game tests
 

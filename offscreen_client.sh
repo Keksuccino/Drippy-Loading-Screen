@@ -2,6 +2,7 @@
 # Launches a dev client that never shows a window or takes focus. See TESTING_GUIDELINES.md.
 # Usage: sh offscreen_client.sh <loader module> [additional Gradle arguments]
 # Set JAVA_HOME to the project's Java version before running it.
+# Set DRIPPY_TEST_EARLY_WINDOW=true to test Drippy's own early loading window (earlywindow module) on NeoForge, see TESTING_GUIDELINES.md.
 # Set DRIPPY_TEST_RUN_DIR to a folder name in the project root to run a separate game instance instead of run_client.
 
 if [ "$#" -lt 1 ]; then
@@ -15,12 +16,18 @@ cd "$(dirname "$0")" || exit 1
 # Config overrides for the run, restored when the script exits:
 # - (Neo)Forge opens its early loading window before any mod code runs, so only its FML config can keep it closed.
 #   That also keeps Drippy's own early loading window (earlywindow module) closed, because it replaces the one of NeoForge.
+#   With DRIPPY_TEST_EARLY_WINDOW=true, NeoForge uses Drippy's early window instead, which has its own off-screen mode.
 # - The game's master volume is 0, so test clients stay silent.
 RUN_DIR="${DRIPPY_TEST_RUN_DIR:-run_client}"
 FML_CONFIG="$RUN_DIR/config/fml.toml"
 GAME_OPTIONS="$RUN_DIR/options.txt"
 CLIENT_LOCK="$RUN_DIR/.offscreen-client.lock"
 HOLDS_CLIENT_LOCK=false
+# Drippy's early loading window only exists on NeoForge
+TEST_EARLY_WINDOW=false
+if [ "$DRIPPY_TEST_EARLY_WINDOW" = "true" ] && [ "$LOADER" = "neoforge" ]; then
+    TEST_EARLY_WINDOW=true
+fi
 
 set_config_line() {
     # Replaces the line of the given key (or appends it), keeping the rest of the file untouched.
@@ -83,6 +90,9 @@ restore_all() {
     fi
     restore_config "$GAME_OPTIONS" soundCategory_master "soundCategory_master:1.0"
     if [ "$LOADER" != "fabric" ]; then
+        if [ "$TEST_EARLY_WINDOW" = true ] && [ ! -f "$FML_CONFIG.offscreen-backup" ]; then
+            set_config_line "$FML_CONFIG" earlyWindowProvider "earlyWindowProvider = \"fmlearlywindow\""
+        fi
         restore_config "$FML_CONFIG" earlyWindowControl "earlyWindowControl = true"
     fi
     release_client_lock
@@ -101,7 +111,11 @@ trap restore_all EXIT
 trap 'exit 130' INT TERM
 acquire_client_lock
 override_config "$GAME_OPTIONS" soundCategory_master "soundCategory_master:0.0"
-if [ "$LOADER" != "fabric" ]; then
+if [ "$TEST_EARLY_WINDOW" = true ]; then
+    override_config "$FML_CONFIG" earlyWindowControl "earlyWindowControl = true"
+    # Only the first override of a file makes a backup, so further keys of the same file get set directly
+    set_config_line "$FML_CONFIG" earlyWindowProvider "earlyWindowProvider = \"drippy_early_window\""
+elif [ "$LOADER" != "fabric" ]; then
     override_config "$FML_CONFIG" earlyWindowControl "earlyWindowControl = false"
 fi
 
