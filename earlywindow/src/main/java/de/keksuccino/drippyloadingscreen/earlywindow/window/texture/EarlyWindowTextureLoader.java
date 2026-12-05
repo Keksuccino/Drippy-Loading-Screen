@@ -1,5 +1,6 @@
 package de.keksuccino.drippyloadingscreen.earlywindow.window.texture;
 
+import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingCanvas;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -388,7 +389,7 @@ public final class EarlyWindowTextureLoader {
         return Math.max(min, Math.min(value, max));
     }
 
-    public static final class LoadedTexture {
+    public static final class LoadedTexture implements EarlyLoadingCanvas.Texture {
         private final TextureFrame[] frames;
         private final int width;
         private final int height;
@@ -418,10 +419,12 @@ public final class EarlyWindowTextureLoader {
             return new LoadedTexture(array, width, height, loopLimit);
         }
 
+        @Override
         public int width() {
             return this.width;
         }
 
+        @Override
         public int height() {
             return this.height;
         }
