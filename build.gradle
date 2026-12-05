@@ -72,13 +72,6 @@ subprojects {
             }
         }
         maven {
-            name = 'FlashyReese Releases'
-            url = 'https://maven.flashyreese.me/releases'
-            content {
-                includeGroup 'net.caffeinemc'
-            }
-        }
-        maven {
             name = 'MCEF Releases'
             url = 'https://mcef-download.cinemamod.com/repositories/releases'
             content {
@@ -171,6 +164,8 @@ subprojects {
                 "mod_license": mod_license,
                 "mod_authors": mod_authors,
                 "minecraft_version": minecraft_version,
+                "fancymenu_version": fancymenu_version,
+                "fancymenu_minecraft_version": fancymenu_minecraft_version,
                 "fabric_version": fabric_version,
                 "fabric_short_version": fabric_short_version,
                 "fabric_loader_version": fabric_loader_version,

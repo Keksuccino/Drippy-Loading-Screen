@@ -29,7 +29,11 @@ dependencies {
     //Test to fix weird behaviour with Gson
     compileOnly 'com.google.code.gson:gson:2.8.9'
     compileOnly 'org.joml:joml:1.10.8'
-	modCompileOnly "maven.modrinth:fancymenu:3.9.9-1.19.2-fabric"
+	modCompileOnly "maven.modrinth:fancymenu:${fancymenu_version}-${fancymenu_minecraft_version}-fabric"
+    // FancyMenu implements Fabric API interfaces. Loom can only rename the Minecraft methods it overrides through them when Fabric API
+    // is on the remap classpath. Loom 1.9 remaps FancyMenu once for all modules, starting with this one, so without this, FancyMenu's
+    // resource reload listener fails with an AbstractMethodError in the Fabric dev client.
+    modCompileOnly "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
 }
 
 loom {
