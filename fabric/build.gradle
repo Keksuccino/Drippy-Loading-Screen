@@ -25,7 +25,7 @@ dependencies {
     modImplementation "maven.modrinth:melody:1.0.4-1.20.1-1.20.4-fabric"
     modImplementation "maven.modrinth:konkrete:1.8.1-1.20.1-fabric"
     modImplementation "maven.modrinth:modmenu:7.2.2"
-    modImplementation "maven.modrinth:fancymenu:3.9.9-1.20.1-fabric"
+    modImplementation "maven.modrinth:fancymenu:${fancymenu_version}-${fancymenu_minecraft_version}-fabric"
     implementation project(":common")
 
     modImplementation "maven.modrinth:AANobbMI:OihdIimA" // Sodium

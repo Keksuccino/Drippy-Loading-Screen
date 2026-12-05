@@ -24,7 +24,11 @@ dependencies {
     compileOnly "com.github.rtyley:animated-gif-lib-for-java:animated-gif-lib-1.7"
     modCompileOnly "maven.modrinth:melody:1.0.4-1.20.1-1.20.4-fabric"
     modCompileOnly "maven.modrinth:konkrete:1.8.1-1.20.1-fabric"
-    modCompileOnly "maven.modrinth:fancymenu:3.9.9-1.20.1-fabric"
+    modCompileOnly "maven.modrinth:fancymenu:${fancymenu_version}-${fancymenu_minecraft_version}-fabric"
+    // FancyMenu implements Fabric API interfaces. Loom can only rename the Minecraft methods it overrides through them when Fabric API
+    // is on the remap classpath. Loom 1.9 remaps FancyMenu once for all modules, starting with this one, so without this, FancyMenu's
+    // resource reload listener fails with an AbstractMethodError in the Fabric dev client.
+    modCompileOnly "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
 }
 
 loom {
