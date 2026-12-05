@@ -1,9 +1,4 @@
 {
-  "drippyloadingscreen.background.color": "Χρώμα [HEX] [Drippy]",
-  "drippyloadingscreen.background.color.config": "Ρυθμίσεις Χρώματος Φόντου",
-  "drippyloadingscreen.background.color.config.color": "Χρώμα HEX:",
-  "drippyloadingscreen.background.color.config.invalid_color": "§xΠρέπει πρώτα να βάλεις ένα έγκυρο χρώμα HEX!",
-  "drippyloadingscreen.background.color.desc": "Ένα απλό φόντο με χρώμα HEX.",
   "drippyloadingscreen.early_loading.context.background.hide_logger": "Απόκρυψη Επικάλυψης Logger: %s",
   "drippyloadingscreen.early_loading.context.background.preserve_aspect_ratio": "Διατήρηση Αναλογίας Εικόνας Φόντου: %s",
   "drippyloadingscreen.early_loading.context.background.set_image": "Ορισμός Εικόνας Φόντου",
@@ -31,6 +26,8 @@
   "drippyloadingscreen.elements.vanilla_bar.desc": "Αυτή είναι μια μπάρα προόδου φόρτωσης τύπου Vanilla.\nΘα δείχνει την πραγματική πρόοδο μόνο\nόταν χρησιμοποιείται σε μια διάταξη του Drippy.",
   "drippyloadingscreen.placeholders.general.loading_progress_percent": "Πρόοδος Φόρτωσης [Ποσοστό] [Drippy]",
   "drippyloadingscreen.placeholders.general.loading_progress_percent.desc": "Δείχνει την τρέχουσα πρόοδο φόρτωσης\nτου παιχνιδιού σε ποσοστό.",
+  "drippyloadingscreen.requirements.is_game_startup_loading": "Είναι Φόρτωση Εκκίνησης Παιχνιδιού [Drippy]",
+  "drippyloadingscreen.requirements.is_game_startup_loading.desc": "Ισχύει όσο είναι ανοιχτή η οθόνη φόρτωσης της εκκίνησης του παιχνιδιού.\n\nΒάλε τη λειτουργία σε \"Αντίστροφη\" για να ελέγχεις αντί γι' αυτό την\nεπαναφόρτωση των resources (F3 + T, αλλαγή resource packs κ.λπ.).",
   "drippyloadingscreen.screen.early_loading_preview": "Προεπισκόπηση Αρχικής Φόρτωσης",
   "drippyloadingscreen.settings.allow_universal": "Αποδοχή Universal Διατάξεων: %s",
   "drippyloadingscreen.settings.allow_universal.desc": "Αν οι universal διατάξεις θα πρέπει\nνα εφαρμόζονται στην οθόνη φόρτωσης.",

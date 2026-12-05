@@ -9,6 +9,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Matrix4f;
 import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
+import de.keksuccino.drippyloadingscreen.GameStartupLoadingState;
 import de.keksuccino.drippyloadingscreen.customization.DrippyOverlayScreen;
 import de.keksuccino.drippyloadingscreen.mixin.MixinCache;
 import de.keksuccino.fancymenu.customization.ScreenCustomization;
@@ -67,6 +68,8 @@ public class MixinLoadingOverlay {
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void afterConstructDrippy(Minecraft mc, ReloadInstance reload, Consumer<?> consumer, boolean b, CallbackInfo info) {
+
+        GameStartupLoadingState.INSTANCE.onLoadingScreenCreated();
 
         if (!initializedDrippy) {
             //This makes text rendering work in the game loading screen
@@ -157,6 +160,7 @@ public class MixinLoadingOverlay {
 
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;setOverlay(Lnet/minecraft/client/gui/screens/Overlay;)V"))
     private void beforeCloseOverlayDrippy(PoseStack pose, int mouseX, int mouseY, float partialTick, CallbackInfo info) {
+        GameStartupLoadingState.INSTANCE.onLoadingScreenClosed();
         EventHandler.INSTANCE.postEvent(new CloseScreenEvent(drippyOverlayScreen, null));
     }
 

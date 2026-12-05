@@ -1,9 +1,4 @@
 {
-  "drippyloadingscreen.background.color": "颜色 [HEX] [Drippy]",
-  "drippyloadingscreen.background.color.config": "配置颜色背景",
-  "drippyloadingscreen.background.color.config.color": "HEX 颜色：",
-  "drippyloadingscreen.background.color.config.invalid_color": "§x你得先输入一个有效的 HEX 颜色！",
-  "drippyloadingscreen.background.color.desc": "一个简单的 HEX 颜色背景。",
   "drippyloadingscreen.early_loading.context.background.hide_logger": "隐藏 Logger 浮层：%s",
   "drippyloadingscreen.early_loading.context.background.preserve_aspect_ratio": "保持背景图片宽高比：%s",
   "drippyloadingscreen.early_loading.context.background.set_image": "设置背景图片",
@@ -31,6 +26,8 @@
   "drippyloadingscreen.elements.vanilla_bar.desc": "这是一个原版风格的游戏加载进度条。\n只有在 Drippy 布局中使用时，\n它才会显示真实的加载进度。",
   "drippyloadingscreen.placeholders.general.loading_progress_percent": "加载进度 [百分比] [Drippy]",
   "drippyloadingscreen.placeholders.general.loading_progress_percent.desc": "获取当前游戏的加载进度，\n并以百分比形式显示。",
+  "drippyloadingscreen.requirements.is_game_startup_loading": "是否为游戏启动加载 [Drippy]",
+  "drippyloadingscreen.requirements.is_game_startup_loading.desc": "在游戏启动时的加载屏幕打开期间满足。\n\n把模式切换为“相反”，即可改为检测资源重载\n（F3 + T、更换资源包等）。",
   "drippyloadingscreen.screen.early_loading_preview": "早期加载预览",
   "drippyloadingscreen.settings.allow_universal": "允许通用布局：%s",
   "drippyloadingscreen.settings.allow_universal.desc": "决定是否要将通用布局\n应用到加载屏幕上。",

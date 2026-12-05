@@ -1,9 +1,4 @@
 {
-  "drippyloadingscreen.background.color": "Color [HEX] [Drippy]",
-  "drippyloadingscreen.background.color.config": "Configure Color Background",
-  "drippyloadingscreen.background.color.config.color": "HEX Color:",
-  "drippyloadingscreen.background.color.config.invalid_color": "§xYou need to input a valid HEX color first!",
-  "drippyloadingscreen.background.color.desc": "A simple HEX color background.",
   "drippyloadingscreen.early_loading.context.background.hide_logger": "Hide Logger Overlay: %s",
   "drippyloadingscreen.early_loading.context.background.preserve_aspect_ratio": "Preserve Background Aspect Ratio: %s",
   "drippyloadingscreen.early_loading.context.background.set_image": "Set Background Image",
@@ -31,6 +26,8 @@
   "drippyloadingscreen.elements.vanilla_bar.desc": "This is a Vanilla-like game loading progress bar.\nIt will only display an actual progress\nwhen used in a Drippy layout.",
   "drippyloadingscreen.placeholders.general.loading_progress_percent": "Loading Progress [Percent] [Drippy]",
   "drippyloadingscreen.placeholders.general.loading_progress_percent.desc": "Gets the current game loading\nprogress in percent.",
+  "drippyloadingscreen.requirements.is_game_startup_loading": "Is Game Startup Loading [Drippy]",
+  "drippyloadingscreen.requirements.is_game_startup_loading.desc": "True while the loading screen of the game start is open.\n\nSwitch it to the \"Opposite\" mode to check for resource\nreloads instead (F3 + T, changing resource packs, etc.).",
   "drippyloadingscreen.screen.early_loading_preview": "Early Loading Preview",
   "drippyloadingscreen.settings.allow_universal": "Allow Universal Layouts: %s",
   "drippyloadingscreen.settings.allow_universal.desc": "If universal layouts should get\napplied to the loading screen.",

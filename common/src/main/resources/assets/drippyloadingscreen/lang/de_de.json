@@ -1,9 +1,4 @@
 {
-  "drippyloadingscreen.background.color": "Farbe [HEX] [Drippy]",
-  "drippyloadingscreen.background.color.config": "Farben-Hintergrund konfigurieren",
-  "drippyloadingscreen.background.color.config.color": "HEX-Farbe:",
-  "drippyloadingscreen.background.color.config.invalid_color": "§xDu musst zuerst eine gültige HEX-Farbe eingeben!",
-  "drippyloadingscreen.background.color.desc": "Ein einfacher einfarbiger HEX-Hintergrund.",
   "drippyloadingscreen.early_loading.context.background.hide_logger": "Logger-Overlay ausblenden: %s",
   "drippyloadingscreen.early_loading.context.background.preserve_aspect_ratio": "Seitenverhältnis des Hintergrunds beibehalten: %s",
   "drippyloadingscreen.early_loading.context.background.set_image": "Hintergrundbild festlegen",
@@ -31,6 +26,8 @@
   "drippyloadingscreen.elements.vanilla_bar.desc": "Dies ist eine Vanilla-ähnliche Ladeleiste.\nSie zeigt nur dann einen echten Fortschritt an,\nwenn sie in einem Drippy-Layout verwendet wird.",
   "drippyloadingscreen.placeholders.general.loading_progress_percent": "Ladefortschritt [Prozent] [Drippy]",
   "drippyloadingscreen.placeholders.general.loading_progress_percent.desc": "Gibt den aktuellen Ladefortschritt\ndes Spiels in Prozent an.",
+  "drippyloadingscreen.requirements.is_game_startup_loading": "Ist Spielstart-Ladebildschirm [Drippy]",
+  "drippyloadingscreen.requirements.is_game_startup_loading.desc": "Ist erfüllt, solange der Ladebildschirm beim Spielstart offen ist.\n\nStell den Modus auf \"Gegenteilig\", um stattdessen auf das Neuladen\nvon Ressourcen zu prüfen (F3 + T, Ressourcenpakete wechseln usw.).",
   "drippyloadingscreen.screen.early_loading_preview": "Vorschau des frühen Ladebildschirms",
   "drippyloadingscreen.settings.allow_universal": "Universelle Layouts zulassen: %s",
   "drippyloadingscreen.settings.allow_universal.desc": "Legt fest, ob universelle Layouts\nauf den Ladebildschirm angewendet werden sollen.",

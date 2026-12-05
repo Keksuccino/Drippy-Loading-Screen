@@ -1,9 +1,4 @@
 {
-  "drippyloadingscreen.background.color": "Couleur [HEX] [Drippy]",
-  "drippyloadingscreen.background.color.config": "Configurer le fond de couleur",
-  "drippyloadingscreen.background.color.config.color": "Couleur HEX :",
-  "drippyloadingscreen.background.color.config.invalid_color": "§xTu dois d'abord entrer une couleur HEX valide !",
-  "drippyloadingscreen.background.color.desc": "Un simple fond de couleur HEX.",
   "drippyloadingscreen.early_loading.context.background.hide_logger": "Masquer l'overlay du logger : %s",
   "drippyloadingscreen.early_loading.context.background.preserve_aspect_ratio": "Conserver le ratio d'aspect du fond : %s",
   "drippyloadingscreen.early_loading.context.background.set_image": "Définir l'image de fond",
@@ -31,6 +26,8 @@
   "drippyloadingscreen.elements.vanilla_bar.desc": "Ceci est une barre de progression de chargement de type Vanilla.\nElle n'affichera une progression réelle\nque si elle est utilisée dans un layout Drippy.",
   "drippyloadingscreen.placeholders.general.loading_progress_percent": "Progression du chargement [Pourcentage] [Drippy]",
   "drippyloadingscreen.placeholders.general.loading_progress_percent.desc": "Affiche la progression actuelle du\nchargement du jeu en pourcentage.",
+  "drippyloadingscreen.requirements.is_game_startup_loading": "Est le chargement du démarrage [Drippy]",
+  "drippyloadingscreen.requirements.is_game_startup_loading.desc": "Remplie tant que l'écran de chargement du démarrage du jeu est ouvert.\n\nPasse le mode sur \"Opposé\" pour vérifier plutôt les rechargements\nde ressources (F3 + T, changement de packs de ressources, etc.).",
   "drippyloadingscreen.screen.early_loading_preview": "Aperçu du pré-chargement",
   "drippyloadingscreen.settings.allow_universal": "Autoriser les layouts universels : %s",
   "drippyloadingscreen.settings.allow_universal.desc": "Définit si les layouts universels\ndoivent s'appliquer à l'écran de chargement.",
