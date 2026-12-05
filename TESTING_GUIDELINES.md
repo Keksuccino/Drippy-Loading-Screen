@@ -35,15 +35,13 @@ JAVA_HOME=$(/usr/libexec/java_home -v 21) sh offscreen_client.sh neoforge
   This also keeps Drippy's own early loading window (the `earlywindow` module) closed, so off-screen clients can't test it.
   Report it as unverified when a change touches it.
 - It sets `soundCategory_master:0.0` in `<game directory>/options.txt` for the run, so test clients stay silent.
-- It sets `B:show_welcome_screen = 'false';` in `<game directory>/config/fancymenu/options.txt` for the run, so FancyMenu never opens
-  its "Welcome to FancyMenu!" window, see below.
 - All of these files get restored when the script exits.
-- The game log contains `Off-screen test client mode is active!` when the mode works.
-- **Important:** Test clients must never open anything in the browser of the user. Closing FancyMenu's "Welcome to FancyMenu!" window
-  in any way opens the FancyMenu docs there, so off-screen clients never open that window. Never open or close it from test code.
-  FancyMenu builds without their own off-screen mode (`de.keksuccino.fancymenu.util.window.OffscreenTestClient`) open every link
-  of their UI in the browser, so test code must never click anything that opens a link. The script also sets
-  `FANCYMENU_TEST_OFFSCREEN=true`, so FancyMenu builds with that mode only log their links.
+- The game log contains `[DRIPPY LOADING SCREEN] Off-screen test client mode is active!` when the mode works.
+- **Important:** Test clients must never open anything in the browser of the user. The script also sets `FANCYMENU_TEST_OFFSCREEN=true`,
+  which switches on FancyMenu's own off-screen mode (the log then contains `[FANCYMENU] Off-screen test client mode is active!`).
+  In that mode, FancyMenu never opens its "Welcome to FancyMenu!" window, because closing it in any way opens the FancyMenu docs
+  in the browser, and it only logs links instead of opening them. Never open or close the Welcome window from test code,
+  and never open links some other way.
 
 ### How it works
 
