@@ -31,6 +31,7 @@ dependencies {
     modCompileOnly "maven.modrinth:konkrete:1.9.18-1.21.11-fabric"
 	modCompileOnly "maven.modrinth:fancymenu:${fancymenu_version}-${fancymenu_minecraft_version}-fabric"
     compileOnly "net.objecthunter:exp4j:0.4.8"
+    compileOnly project(":earlyshared")
 }
 
 loom {

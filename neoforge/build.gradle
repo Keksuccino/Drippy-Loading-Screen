@@ -65,7 +65,6 @@ dependencies {
 	implementation "maven.modrinth:melody:1.0.15-1.21.11-neoforge"
 	implementation "maven.modrinth:fancymenu:${fancymenu_version}-${fancymenu_minecraft_version}-neoforge"
     implementation "net.objecthunter:exp4j:0.4.8"
-    implementation project(":earlywindow")
     compileOnly project(":common")
 }
 
@@ -103,14 +102,17 @@ Spec<Task> notNeoTask = { Task it -> !it.name.startsWith("neo") } as Spec<Task>
 
 tasks.withType(JavaCompile).matching(notNeoTask).configureEach {
     source(project(":common").sourceSets.main.allSource)
+    source(project(":earlyshared").sourceSets.main.allSource)
 }
 
 tasks.withType(Javadoc).matching(notNeoTask).configureEach {
     source(project(":common").sourceSets.main.allJava)
+    source(project(":earlyshared").sourceSets.main.allJava)
 }
 
 tasks.named("sourcesJar", Jar) {
     from(project(":common").sourceSets.main.allSource)
+    from(project(":earlyshared").sourceSets.main.allSource)
 }
 
 tasks.withType(ProcessResources).matching(notNeoTask).configureEach {

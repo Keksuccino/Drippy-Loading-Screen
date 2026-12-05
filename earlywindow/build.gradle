@@ -44,6 +44,7 @@ dependencies {
     compileOnly "org.lwjgl:lwjgl-jemalloc:${lwjglVersion}"
     compileOnly "org.lwjgl:lwjgl-tinyfd:${lwjglVersion}"
     implementation "com.github.Keksuccino:japng:0.5.3"
+    implementation project(":earlyshared")
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.2"
@@ -80,6 +81,8 @@ tasks.named("shadowJar").configure {
         ])
     }
     relocate('net.ellerton.japng', 'de.keksuccino.drippyloadingscreen.earlywindow.shadow.japng')
+    // The mod jar has its own copy of the shared code, so the early window can't use the same package
+    relocate('de.keksuccino.drippyloadingscreen.earlyshared', 'de.keksuccino.drippyloadingscreen.earlywindow.shadow.earlyshared')
 }
 
 tasks.named("build").configure {
