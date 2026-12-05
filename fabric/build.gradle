@@ -32,6 +32,8 @@ dependencies {
     // Keep these exact 1.19.2 compatibility releases aligned when updating the test matrix.
     modImplementation "maven.modrinth:AANobbMI:rAfhHfow" // Sodium 0.4.4
     modImplementation "maven.modrinth:PtjYWJkn:MTxUvPFz" // Sodium Extra 0.4.16; requires Sodium 0.4.4+
+    // Without RSO, Sodium Extra opens its "Reese's Sodium Options Suggestion" screen in place of the title screen.
+    modRuntimeOnly "maven.modrinth:Bh37bMuy:UFoHPsH6" // Reese's Sodium Options 1.4.8; built against Sodium 0.4.4
     modImplementation "maven.modrinth:gvQqBUqZ:m6sVgAi6" // Lithium 0.11.1
     modImplementation "maven.modrinth:YL57xq9U:LgOJIpIS" // Iris 1.6.11
     modImplementation "maven.modrinth:5ZwdcRci:gPV1o5PO" // ImmediatelyFast 1.4.0
