@@ -72,9 +72,10 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     };
     private static final float MOJANG_LOGO_U_OVERLAP = 0.0625f;
     private static final Duration WEB_TEXTURE_TIMEOUT = Duration.ofSeconds(20);
+    private static final long RENDER_THREAD_STOP_TIMEOUT_MILLIS = 30_000L;
 
     private long window;
-    private boolean running;
+    private volatile boolean running;
     private int windowWidth;
     private int windowHeight;
     private int baseWindowWidth = 1;
@@ -283,16 +284,41 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         this.renderThread.start();
     }
 
-    private void renderLoop() {
-        GLFW.glfwMakeContextCurrent(this.window);
-        this.renderCapabilities = GL.createCapabilities();
-        GL.setCapabilities(this.renderCapabilities);
-        this.coreRenderer = new EarlyWindowCoreRenderer();
-        GLFW.glfwSwapInterval(1);
-        loadTextures();
-        this.lastProgressSampleNanos = System.nanoTime();
-
+    /**
+     * Stops the render thread and waits until it released the GL context of the window, so the calling thread can take the context over.
+     * The render thread only checks {@link #running} between frames, so it can need a while to stop, for example when it still loads big textures.
+     * Taking the context over while the render thread still has it makes every GL call of the new owner fail, so this waits as long as NeoForge's
+     * own early window does and shows an error instead of crashing if the render thread is stuck.
+     */
+    private void stopRenderThread() {
+        this.running = false;
+        this.ticker = EMPTY_TICK;
+        Thread thread = this.renderThread;
+        if (thread == null) {
+            return;
+        }
         try {
+            thread.join(RENDER_THREAD_STOP_TIMEOUT_MILLIS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        if (thread.isAlive()) {
+            crash("The early loading screen seems stuck and can't hand the game window over to Minecraft.");
+            System.exit(1);
+        }
+    }
+
+    private void renderLoop() {
+        // Everything has to run inside the try block, so the GL context always gets released, even if something fails. Otherwise, stopRenderThread() can't hand it over.
+        try {
+            GLFW.glfwMakeContextCurrent(this.window);
+            this.renderCapabilities = GL.createCapabilities();
+            GL.setCapabilities(this.renderCapabilities);
+            this.coreRenderer = new EarlyWindowCoreRenderer();
+            GLFW.glfwSwapInterval(1);
+            loadTextures();
+            this.lastProgressSampleNanos = System.nanoTime();
+
             while (this.running && !GLFW.glfwWindowShouldClose(this.window)) {
                 GL.setCapabilities(this.renderCapabilities);
                 drawFrame();
@@ -308,15 +334,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
 
     @Override
     public long takeOverGlfwWindow() {
-        this.running = false;
-        this.ticker = EMPTY_TICK;
-        if (this.renderThread != null) {
-            try {
-                this.renderThread.join(2000);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        stopRenderThread();
 
         GLFW.glfwMakeContextCurrent(this.window);
         GLFW.glfwSwapInterval(0);
