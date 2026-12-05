@@ -5,6 +5,7 @@
   "client": [
     "client.AccessorMixinLoadingOverlay",
     "client.AccessorMixinPipelineCache",
+    "client.AccessorMixinProgressBarElement",
     "client.AccessorMixinRenderSystem",
     "client.MixinAbstractEditorElement",
     "client.MixinCustomizationOverlay",
