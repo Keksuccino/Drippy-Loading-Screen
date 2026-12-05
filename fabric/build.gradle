@@ -27,7 +27,7 @@ dependencies {
     implementation "net.objecthunter:exp4j:0.4.8"
     implementation "maven.modrinth:melody:1.0.17-26.2-fabric"
     implementation "maven.modrinth:konkrete:1.11.1-26.2-fabric"
-    implementation "maven.modrinth:fancymenu:3.9.9-26.2-fabric"
+    implementation "maven.modrinth:fancymenu:${fancymenu_version}-${fancymenu_minecraft_version}-fabric"
     implementation "maven.modrinth:modmenu:20.0.0-beta.4"
 
     implementation "maven.modrinth:AANobbMI:3QgJXuSK" // Sodium
