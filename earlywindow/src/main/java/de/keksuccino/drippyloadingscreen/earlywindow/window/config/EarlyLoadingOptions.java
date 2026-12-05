@@ -1,5 +1,7 @@
 package de.keksuccino.drippyloadingscreen.earlywindow.window.config;
 
+import de.keksuccino.drippyloadingscreen.earlywindow.window.indicator.UsageIndicatorType;
+
 /**
  * Immutable view of the subset of Drippy options that are relevant for the early loading window.
  */
@@ -42,7 +44,9 @@ public record EarlyLoadingOptions(
         int bottomRightWatermarkWidth,
         int bottomRightWatermarkHeight,
         int bottomRightWatermarkOffsetX,
-        int bottomRightWatermarkOffsetY
+        int bottomRightWatermarkOffsetY,
+        UsageIndicatorOptions cpuIndicator,
+        UsageIndicatorOptions memoryIndicator
 ) {
 
     public static EarlyLoadingOptions defaults() {
@@ -85,7 +89,9 @@ public record EarlyLoadingOptions(
                 100,
                 100,
                 0,
-                0
+                0,
+                UsageIndicatorOptions.defaults(UsageIndicatorType.CPU),
+                UsageIndicatorOptions.defaults(UsageIndicatorType.MEMORY)
         );
     }
 }
