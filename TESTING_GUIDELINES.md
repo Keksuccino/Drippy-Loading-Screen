@@ -66,7 +66,16 @@ DRIPPY_TEST_EARLY_WINDOW=true JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offsc
   Drippy's own mod doesn't get loaded.
 - The game log contains `[DRIPPY LOADING SCREEN] Off-screen test client mode is active! The early loading window stays hidden and unfocused.`
   when the mode works.
-- The mode has no frame capture yet, because the early window renders straight into the default framebuffer of its hidden window.
+- To see what the early window renders, set `DRIPPY_TEST_EARLY_WINDOW_CAPTURE_DIR` to an absolute directory path. The hidden window has
+  no usable default framebuffer on every platform, so in off-screen mode `EarlyWindowFrameCapture` (next to `EarlyWindowOffscreenMode`)
+  renders a frame into its own framebuffer every 2 seconds and saves it as `early_window_<number>.png` in that directory, up to 30 frames
+  per launch. The captures have the size of the window's framebuffer and are the right way up. The game log contains
+  `[DRIPPY LOADING SCREEN] Captured early window frame: <file>` for every capture.
+  ```bash
+  DRIPPY_TEST_EARLY_WINDOW=true DRIPPY_TEST_RUN_DIR=run_client_test DRIPPY_TEST_EARLY_WINDOW_CAPTURE_DIR="$PWD/run_client_test/early_window_captures" JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offscreen_client.sh neoforge
+  ```
+- The early window reads Drippy's options before Drippy itself runs, so options for the early window of a test run have to be in
+  `<game directory>/config/drippyloadingscreen/options.txt` before the launch.
 - To test failed mod loading, use a separate game directory and put a mod with a missing dependency into its `mods` folder, for example
   a jar that only contains a `META-INF/neoforge.mods.toml` with `modLoader = "lowcodefml"` and a required dependency on a mod that
   doesn't exist.
