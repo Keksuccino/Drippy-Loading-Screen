@@ -17,12 +17,15 @@ if (file('src/main/resources/META-INF/accesstransformer.cfg').exists()) {
     minecraft.accessTransformers.file file('src/main/resources/META-INF/accesstransformer.cfg')
 }
 
+// Game directory of the client run, relative to the project root. offscreen_client.sh can point it to a separate game instance, see TESTING_GUIDELINES.md
+def clientRunDir = project.findProperty('drippy_client_run_dir') ?: 'run_client'
+
 runs {
     configureEach {
         modSource project.sourceSets.main
     }
     client {
-        workingDirectory project.file('../run_client')
+        workingDirectory project.file("../${clientRunDir}")
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
     }
     server {
@@ -79,7 +82,7 @@ def copyEarlyWindowJar = { String taskName, String outputDir ->
     }
 }
 
-def copyEarlyWindowClient = copyEarlyWindowJar("copyEarlyWindowJarToClientMods", "run_client/mods")
+def copyEarlyWindowClient = copyEarlyWindowJar("copyEarlyWindowJarToClientMods", "${clientRunDir}/mods")
 def copyEarlyWindowServer = copyEarlyWindowJar("copyEarlyWindowJarToServerMods", "run_server/mods")
 
 gradle.projectsEvaluated {
