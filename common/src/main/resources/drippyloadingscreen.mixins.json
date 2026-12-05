@@ -10,8 +10,10 @@
     "client.MixinCustomizationOverlay",
     "client.MixinCustomizationOverlayUI",
     "client.MixinElementBuilder",
+    "client.MixinGLX",
     "client.MixinImageElement",
     "client.MixinImageMenuBackground",
+    "client.MixinInputConstants",
     "client.MixinLayout",
     "client.MixinLayoutEditorUI",
     "client.MixinLoadingOverlay",
@@ -20,7 +22,8 @@
     "client.MixinProgressBarElement",
     "client.MixinScreenCustomization",
     "client.MixinScreenCustomizationLayer",
-    "client.IMixinSimplePreparableReloadListener"
+    "client.IMixinSimplePreparableReloadListener",
+    "client.MixinWindow"
   ],
   "mixins": [
   ],
