@@ -51,6 +51,11 @@ dependencies {
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.2"
 }
 
+configurations {
+    // NeoForge provides the compileOnly libraries (Log4j, LWJGL, ...) at runtime, so tests need them on their own classpath
+    testRuntimeClasspath.extendsFrom(compileOnly)
+}
+
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
 }
