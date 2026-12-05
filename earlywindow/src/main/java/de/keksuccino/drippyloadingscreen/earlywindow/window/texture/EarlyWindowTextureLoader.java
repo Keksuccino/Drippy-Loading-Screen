@@ -38,11 +38,26 @@ public final class EarlyWindowTextureLoader {
     private static final int APNG_BLEND_OVER = 1;
 
     private final Path gameDirectory;
-    private final ClassLoader resourceLoader;
+    private final ClassLoader[] resourceLoaders;
 
+    /**
+     * Bundled textures get searched in the given loader first, then in the context loader of the calling thread, then in the system loader.<br>
+     * The fallbacks are needed for vanilla assets like the Mojang logo: on some NeoForge versions, the early window module lives in a classloader
+     * that is isolated from the Minecraft jar, while the Minecraft jar is still reachable through the context or system loader.
+     */
     public EarlyWindowTextureLoader(Path gameDirectory, ClassLoader resourceLoader) {
         this.gameDirectory = gameDirectory;
-        this.resourceLoader = resourceLoader != null ? resourceLoader : EarlyWindowTextureLoader.class.getClassLoader();
+        this.resourceLoaders = collectResourceLoaders(resourceLoader != null ? resourceLoader : EarlyWindowTextureLoader.class.getClassLoader(), Thread.currentThread().getContextClassLoader(), ClassLoader.getSystemClassLoader());
+    }
+
+    static ClassLoader[] collectResourceLoaders(ClassLoader... candidates) {
+        List<ClassLoader> loaders = new ArrayList<>(candidates.length);
+        for (ClassLoader candidate : candidates) {
+            if (candidate != null && !loaders.contains(candidate)) {
+                loaders.add(candidate);
+            }
+        }
+        return loaders.toArray(ClassLoader[]::new);
     }
 
     public LoadedTexture loadUserTexture(String configuredPath, boolean supportApng) {
@@ -76,23 +91,25 @@ public final class EarlyWindowTextureLoader {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }
-        try (InputStream stream = this.resourceLoader.getResourceAsStream(resourcePath)) {
-            if (stream == null) {
-                LOGGER.warn("[DRIPPY LOADING SCREEN] Unable to locate bundled texture at {}", resourcePath);
-                return null;
-            }
-            byte[] data = stream.readAllBytes();
-            ByteBuffer buffer = MemoryUtil.memAlloc(data.length);
-            buffer.put(data).flip();
-            try {
-                return decodeTexture(buffer, resourcePath);
-            } finally {
-                MemoryUtil.memFree(buffer);
-            }
-        } catch (IOException e) {
-            LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to load bundled texture resource {}", resourcePath, e);
+        byte[] data = readBundledResource(resourcePath);
+        if (data == null) {
+            LOGGER.warn("[DRIPPY LOADING SCREEN] Unable to locate bundled texture at {}", resourcePath);
             return null;
         }
+        return uploadTextureFromBytes(data, resourcePath);
+    }
+
+    byte[] readBundledResource(String resourcePath) {
+        for (ClassLoader loader : this.resourceLoaders) {
+            try (InputStream stream = loader.getResourceAsStream(resourcePath)) {
+                if (stream != null) {
+                    return stream.readAllBytes();
+                }
+            } catch (IOException e) {
+                LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to read bundled texture resource {} from {}", resourcePath, loader, e);
+            }
+        }
+        return null;
     }
 
     private LoadedTexture loadApngTexture(Path path) {
