@@ -110,16 +110,6 @@ final class EarlyWindowCoreRenderer implements AutoCloseable {
         drawVertices(GL11.GL_TRIANGLE_STRIP, quadVertices(x, y, width, height, 0.0f, 0.0f, 0.0f, 0.0f), 4, 0, red, green, blue, alpha);
     }
 
-    void drawRectangleOutline(float x, float y, float width, float height, float red, float green, float blue, float alpha) {
-        float[] vertices = {
-                x, y, 0.0f, 0.0f,
-                x + width, y, 0.0f, 0.0f,
-                x + width, y + height, 0.0f, 0.0f,
-                x, y + height, 0.0f, 0.0f
-        };
-        drawVertices(GL11.GL_LINE_LOOP, vertices, 4, 0, red, green, blue, alpha);
-    }
-
     void drawTexturedQuad(int textureId, float x, float y, float width, float height, float u0, float v0, float u1, float v1) {
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);

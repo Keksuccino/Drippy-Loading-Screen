@@ -15,4 +15,5 @@
 /forge/build/
 /.run/NeoForge Client.run.xml
 /earlywindow/build/
+/earlyshared/build/
 /run_client_*/
