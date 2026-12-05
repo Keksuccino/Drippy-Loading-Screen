@@ -8,17 +8,21 @@
     "client.MixinCustomizationOverlay",
     "client.MixinCustomizationOverlayUI",
     "client.MixinElementBuilder",
+    "client.MixinGLX",
     "client.MixinImageElement",
     "client.MixinImageMenuBackground",
+    "client.MixinInputConstants",
     "client.MixinLayout",
     "client.MixinLayoutEditorScreen",
     "client.MixinLayoutEditorUI",
     "client.MixinLoadingOverlay",
     "client.MixinMenuBackgroundBuilder",
+    "client.MixinMinecraft",
     "client.MixinPlayerEntityElement",
     "client.MixinProgressBarElement",
     "client.MixinScreenCustomization",
-    "client.MixinScreenCustomizationLayer"
+    "client.MixinScreenCustomizationLayer",
+    "client.MixinWindow"
   ],
   "mixins": [
     "client.MixinFontManager",

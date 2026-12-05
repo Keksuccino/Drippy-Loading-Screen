@@ -55,7 +55,8 @@ loom {
             client()
             setConfigName("Fabric Client")
             ideConfigGenerated(true)
-            runDir("../run_client")
+            // offscreen_client.sh can point this to a separate game instance, see TESTING_GUIDELINES.md
+            runDir("../" + (project.findProperty("drippy_client_run_dir") ?: "run_client"))
         }
         server {
             server()
@@ -73,6 +74,7 @@ tasks.withType(Javadoc).configureEach {
     source(project(":common").sourceSets.main.allJava)
 }
 tasks.withType(Test).configureEach {
+    useJUnitPlatform()
     // Allow builds when there are test sources but no matching tests.
     failOnNoDiscoveredTests = false
 }
