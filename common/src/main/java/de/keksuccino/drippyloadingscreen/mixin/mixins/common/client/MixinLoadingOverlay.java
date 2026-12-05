@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Matrix4f;
 import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
 import de.keksuccino.drippyloadingscreen.customization.DrippyOverlayScreen;
 import de.keksuccino.drippyloadingscreen.mixin.MixinCache;
@@ -103,19 +104,27 @@ public class MixinLoadingOverlay {
             //It's important to calculate the fixed scale BEFORE updating the window GUI scale
             float renderScale = UIBase.calculateFixedRenderScale((float)this.cachedOverlayScaleDrippy);
             double guiScale = Minecraft.getInstance().getWindow().getGuiScale();
+            //The overlay scale goes into the projection matrix and NOT into the pose, so the projection always matches the window GUI scale of the overlay.
+            //FancyMenu renders some things in window pixels (smooth images and shapes, blur, etc.) by converting their GUI coordinates with the window GUI scale
+            //and draws the result back to the screen with the current projection, so with a pose scale these elements would end up at the wrong position and size.
+            Matrix4f projectionMatrix = RenderSystem.getProjectionMatrix().copy();
+            Matrix4f overlayProjectionMatrix = projectionMatrix.copy();
+            overlayProjectionMatrix.multiply(Matrix4f.createScaleMatrix(renderScale, renderScale, 1.0F));
+            graphics.flush();
+            RenderSystem.setProjectionMatrix(overlayProjectionMatrix);
             Minecraft.getInstance().getWindow().setGuiScale(this.cachedOverlayScaleDrippy);
-            graphics.pose().pushPose();
-            graphics.pose().scale(renderScale, renderScale, renderScale);
 
-            EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Pre(drippyOverlayScreen, graphics, mouseX, mouseY, partial));
-            drippyOverlayScreen.render(graphics.pose(), mouseX, mouseY, partial);
-            this.restoreRenderDefaultsDrippy(graphics);
-            EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Post(drippyOverlayScreen, graphics, mouseX, mouseY, partial));
-
-            //Reset scale after rendering
-            graphics.pose().scale(1.0F, 1.0F, 1.0F);
-            graphics.pose().popPose();
-            Minecraft.getInstance().getWindow().setGuiScale(guiScale);
+            try {
+                EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Pre(drippyOverlayScreen, graphics, mouseX, mouseY, partial));
+                drippyOverlayScreen.render(graphics.pose(), mouseX, mouseY, partial);
+                this.restoreRenderDefaultsDrippy(graphics);
+                EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Post(drippyOverlayScreen, graphics, mouseX, mouseY, partial));
+            } finally {
+                //Restore the scale of the current screen after rendering
+                graphics.flush();
+                Minecraft.getInstance().getWindow().setGuiScale(guiScale);
+                RenderSystem.setProjectionMatrix(projectionMatrix);
+            }
 
             this.restoreRenderDefaultsDrippy(graphics);
 
