@@ -1,10 +1,12 @@
 package de.keksuccino.drippyloadingscreen.earlywindow.window.config;
 
+import de.keksuccino.drippyloadingscreen.earlywindow.window.indicator.UsageIndicatorType;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
 import org.apache.logging.log4j.LogManager;
@@ -87,7 +89,29 @@ public final class EarlyLoadingOptionsLoader {
                 parseInt(values.get("early_loading_bottom_right_watermark_width"), defaults.bottomRightWatermarkWidth()),
                 parseInt(values.get("early_loading_bottom_right_watermark_height"), defaults.bottomRightWatermarkHeight()),
                 parseInt(values.get("early_loading_bottom_right_watermark_position_offset_x"), defaults.bottomRightWatermarkOffsetX()),
-                parseInt(values.get("early_loading_bottom_right_watermark_position_offset_y"), defaults.bottomRightWatermarkOffsetY())
+                parseInt(values.get("early_loading_bottom_right_watermark_position_offset_y"), defaults.bottomRightWatermarkOffsetY()),
+                parseUsageIndicator(values, UsageIndicatorType.CPU),
+                parseUsageIndicator(values, UsageIndicatorType.MEMORY)
+        );
+    }
+
+    private static UsageIndicatorOptions parseUsageIndicator(Map<String, String> values, UsageIndicatorType type) {
+        UsageIndicatorOptions defaults = UsageIndicatorOptions.defaults(type);
+        String prefix = "early_loading_" + type.optionKey() + "_indicator_";
+        return new UsageIndicatorOptions(
+                parseBoolean(values.get("early_loading_hide_" + type.optionKey() + "_indicator"), defaults.hidden()),
+                Math.max(UsageIndicatorOptions.MIN_WIDTH, parseInt(values.get(prefix + "width"), defaults.width())),
+                Math.max(UsageIndicatorOptions.MIN_HEIGHT, parseInt(values.get(prefix + "height"), defaults.height())),
+                parseInt(values.get(prefix + "position_offset_x"), defaults.offsetX()),
+                parseInt(values.get(prefix + "position_offset_y"), defaults.offsetY()),
+                sanitizeTextureValue(values.get(prefix + "background_texture_path")),
+                sanitizeTextureValue(values.get(prefix + "fill_texture_path")),
+                parseColor(values.get(prefix + "frame_color"), defaults.frameColor()),
+                parseColor(values.get(prefix + "low_usage_color"), defaults.lowUsageColor()),
+                parseColor(values.get(prefix + "high_usage_color"), defaults.highUsageColor()),
+                parseColor(values.get(prefix + "text_color"), defaults.textColor()),
+                values.getOrDefault(prefix + "text", defaults.text()),
+                Math.clamp(parseFloat(values.get(prefix + "text_scale"), defaults.textScale()), UsageIndicatorOptions.MIN_TEXT_SCALE, UsageIndicatorOptions.MAX_TEXT_SCALE)
         );
     }
 
@@ -122,6 +146,47 @@ public final class EarlyLoadingOptionsLoader {
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private static float parseFloat(String raw, float fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            float value = Float.parseFloat(raw.trim());
+            return Float.isFinite(value) ? value : fallback;
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    /**
+     * Parses colors the same way FancyMenu's {@code DrawableColor} does: {@code #RRGGBB} or {@code #RRGGBBAA}, the {@code #} is optional.
+     *
+     * @return The color as ARGB int, or the fallback if the value is not a valid color.
+     */
+    static int parseColor(String raw, int fallback) {
+        if (raw == null) {
+            return fallback;
+        }
+        String hex = raw.replace(" ", "");
+        if (hex.startsWith("#")) {
+            hex = hex.substring(1);
+        }
+        if (hex.length() != 6 && hex.length() != 8) {
+            return fallback;
+        }
+        try {
+            long parsed = HexFormat.fromHexDigitsToLong(hex);
+            if (hex.length() == 6) {
+                return (int) (0xFF000000L | parsed);
+            }
+            int alpha = (int) (parsed & 0xFFL);
+            int rgb = (int) (parsed >>> 8);
+            return (alpha << 24) | rgb;
+        } catch (IllegalArgumentException ex) {
             return fallback;
         }
     }

@@ -3,6 +3,9 @@ package de.keksuccino.drippyloadingscreen.neoforge;
 import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
 import de.keksuccino.drippyloadingscreen.DrippyUtils;
 import de.keksuccino.drippyloadingscreen.Options;
+import de.keksuccino.drippyloadingscreen.earlyloading.EarlyLoadingUsageIndicator;
+import de.keksuccino.drippyloadingscreen.earlyloading.SystemUsageSampler;
+import de.keksuccino.drippyloadingscreen.earlyloading.SystemUsageSampler.UsageSnapshot;
 import de.keksuccino.fancymenu.FancyMenu;
 import de.keksuccino.fancymenu.util.cycle.CommonCycles;
 import de.keksuccino.fancymenu.util.file.FileFilter;
@@ -10,11 +13,20 @@ import de.keksuccino.fancymenu.util.file.type.FileMediaType;
 import de.keksuccino.fancymenu.util.file.type.groups.FileTypeGroup;
 import de.keksuccino.fancymenu.util.file.type.types.FileTypes;
 import de.keksuccino.fancymenu.util.file.type.types.ImageFileType;
+import de.keksuccino.fancymenu.util.input.TextValidators;
+import de.keksuccino.fancymenu.util.rendering.DrawableColor;
 import de.keksuccino.fancymenu.util.rendering.ui.UIBase;
 import de.keksuccino.fancymenu.util.rendering.ui.contextmenu.v2.ContextMenu;
 import de.keksuccino.fancymenu.util.rendering.ui.contextmenu.v2.ContextMenuUtils;
+import de.keksuccino.fancymenu.util.rendering.ui.dialog.Dialogs;
+import de.keksuccino.fancymenu.util.rendering.ui.icon.MaterialIcons;
+import de.keksuccino.fancymenu.util.rendering.ui.pipwindow.PiPWindow;
+import de.keksuccino.fancymenu.util.rendering.ui.pipwindow.PiPWindowHandler;
+import de.keksuccino.fancymenu.util.rendering.ui.screen.ColorPickerWindowBody;
+import de.keksuccino.fancymenu.util.rendering.ui.screen.TextInputWindowBody;
 import de.keksuccino.fancymenu.util.rendering.ui.screen.resource.ResourceChooserWindowBody;
 import de.keksuccino.fancymenu.util.rendering.ui.cursor.CursorHandler;
+import de.keksuccino.fancymenu.util.rendering.ui.tooltip.UITooltip;
 import de.keksuccino.fancymenu.util.resource.ResourceSource;
 import de.keksuccino.fancymenu.util.resource.ResourceSourceType;
 import de.keksuccino.fancymenu.util.resource.ResourceSupplier;
@@ -25,6 +37,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
@@ -94,6 +107,12 @@ public class EarlyLoadingEditorScreen extends Screen {
     private static final float ELEMENT_DRAG_CRUMPLE_ZONE = 5.0f;
     private static final float GRID_CONTRAST_THRESHOLD_CENTER = 1.04f;
     private static final float GRID_CONTRAST_THRESHOLD_NORMAL = 1.35f;
+    // Usage indicator layout, mirrored from EarlyWindowUsageIndicatorRenderer of the early window module
+    private static final float USAGE_INDICATOR_TEXT_BASE_SCALE = 1.35f;
+    private static final float USAGE_INDICATOR_TEXT_MIN_UI_SCALE = 0.75f;
+    private static final float USAGE_INDICATOR_TEXT_SPACING = 3.0f;
+    private static final float USAGE_INDICATOR_FILL_SMOOTHING_SPEED = 6.0f;
+    private static final double USAGE_INDICATOR_TEXT_SCALE_STEP = 0.05D;
 
     private EarlyLoadingVisualOptions visualOptions;
     private TextureSuppliers textureSuppliers;
@@ -108,6 +127,17 @@ public class EarlyLoadingEditorScreen extends Screen {
     private final EnumMap<WatermarkAnchor, ContextMenu> watermarkContextMenus = new EnumMap<>(WatermarkAnchor.class);
     private final EnumMap<WatermarkAnchor, ElementBounds> watermarkBounds = new EnumMap<>(WatermarkAnchor.class);
     private final EnumMap<SelectableElement, ElementGeometry> elementGeometries = new EnumMap<>(SelectableElement.class);
+    private final EnumMap<EarlyLoadingUsageIndicator, ContextMenu> usageIndicatorContextMenus = new EnumMap<>(EarlyLoadingUsageIndicator.class);
+    private final EnumMap<EarlyLoadingUsageIndicator, ElementBounds> usageIndicatorBounds = new EnumMap<>(EarlyLoadingUsageIndicator.class);
+    // The text below an indicator's bar is clickable too, because the bar alone can be very thin
+    private final EnumMap<EarlyLoadingUsageIndicator, ElementBounds> usageIndicatorTextBounds = new EnumMap<>(EarlyLoadingUsageIndicator.class);
+    private final float[] displayedIndicatorUsages = new float[EarlyLoadingUsageIndicator.values().length];
+    private final IndicatorText[] indicatorTexts = new IndicatorText[EarlyLoadingUsageIndicator.values().length];
+    @Nullable
+    private SystemUsageSampler usageSampler;
+    @Nullable
+    private EarlyLoadingUsageIndicator.ColorPreview colorPreview;
+    private long lastUsageIndicatorFrameNanos;
     private final List<ContextMenu> contextMenus = new ArrayList<>();
     private ElementBounds backgroundBounds;
     private ElementBounds logoBounds;
@@ -148,7 +178,7 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     public EarlyLoadingEditorScreen() {
         super(TITLE);
-        this.visualOptions = EarlyLoadingVisualOptions.from(DrippyLoadingScreen.getOptions());
+        this.visualOptions = EarlyLoadingVisualOptions.from(DrippyLoadingScreen.getOptions(), null);
         this.textureSuppliers = new TextureSuppliers(this.visualOptions);
         this.colorScheme = resolveColorScheme();
         this.baseWidth = resolveReferenceWidth();
@@ -177,6 +207,8 @@ public class EarlyLoadingEditorScreen extends Screen {
         this.logoBounds = null;
         this.progressBarBounds = null;
         this.watermarkBounds.clear();
+        this.usageIndicatorBounds.clear();
+        this.usageIndicatorTextBounds.clear();
         this.elementGeometries.clear();
         updateProgressMetrics();
         RenderMetrics metrics = captureRenderMetrics();
@@ -188,6 +220,7 @@ public class EarlyLoadingEditorScreen extends Screen {
         float logoBottom = renderLogoLayer(graphics, metrics, uiScale);
         renderProgressBar(graphics, metrics, logoBottom, uiScale);
         renderWatermarks(graphics, metrics, uiScale);
+        renderUsageIndicators(graphics, metrics, uiScale);
         renderLoggerOverlay(graphics, metrics, uiScale);
         renderElementHoverIndicators(graphics, mouseX, mouseY);
         updateCursorForResizeHandles(mouseX, mouseY);
@@ -283,6 +316,10 @@ public class EarlyLoadingEditorScreen extends Screen {
     public void removed() {
         super.removed();
         closeAllContextMenus();
+        if (this.usageSampler != null) {
+            this.usageSampler.close();
+            this.usageSampler = null;
+        }
     }
 
     private void renderBackgroundLayer(GuiGraphics graphics, RenderMetrics metrics) {
@@ -545,6 +582,109 @@ public class EarlyLoadingEditorScreen extends Screen {
                 this.visualOptions.bottomRightOffsetX(), this.visualOptions.bottomRightOffsetY(), WatermarkAnchor.BOTTOM_RIGHT, uiScale);
     }
 
+    /**
+     * Renders the CPU and memory usage indicators with the real usage of the game, so the preview looks like the real early window.
+     * Hidden indicators still get rendered, but with the placeholder overlay on top, so they stay editable.
+     */
+    private void renderUsageIndicators(GuiGraphics graphics, RenderMetrics metrics, float uiScale) {
+        long now = Util.getNanos();
+        float deltaSeconds = this.lastUsageIndicatorFrameNanos == 0L ? 0.0f : Math.max(0.0f, (now - this.lastUsageIndicatorFrameNanos) / 1_000_000_000f);
+        this.lastUsageIndicatorFrameNanos = now;
+        if (this.usageSampler == null) {
+            this.usageSampler = new SystemUsageSampler();
+        }
+        UsageSnapshot snapshot = this.usageSampler.sample(now);
+        for (EarlyLoadingUsageIndicator indicator : EarlyLoadingUsageIndicator.values()) {
+            renderUsageIndicator(graphics, metrics, indicator, snapshot, uiScale, deltaSeconds);
+        }
+    }
+
+    private void renderUsageIndicator(GuiGraphics graphics, RenderMetrics metrics, EarlyLoadingUsageIndicator indicator, UsageSnapshot snapshot, float uiScale, float deltaSeconds) {
+        EarlyLoadingUsageIndicator.Settings settings = this.visualOptions.usageIndicator(indicator);
+        float width = Math.max(1.0f, settings.width() * uiScale);
+        float height = Math.max(1.0f, settings.height() * uiScale);
+        float x = (metrics.absoluteWidth() - width) / 2.0f + settings.offsetX() * uiScale;
+        float y = settings.offsetY() * uiScale;
+        float guiX = metrics.toGui(x);
+        float guiY = metrics.toGui(y);
+        float guiWidth = metrics.toGui(width);
+        float guiHeight = metrics.toGui(height);
+        ElementBounds bounds = new ElementBounds(guiX, guiY, guiWidth, guiHeight);
+        this.usageIndicatorBounds.put(indicator, bounds);
+        registerElementGeometry(SelectableElement.fromUsageIndicator(indicator), bounds, x, y, width, height);
+
+        int index = indicator.ordinal();
+        float targetUsage = Math.max(0.0f, indicator.usage(snapshot));
+        this.displayedIndicatorUsages[index] += (targetUsage - this.displayedIndicatorUsages[index]) * Math.min(1.0f, deltaSeconds * USAGE_INDICATOR_FILL_SMOOTHING_SPEED);
+        float usage = Mth.clamp(this.displayedIndicatorUsages[index], 0.0f, 1.0f);
+
+        TextureInfo background = fetchTexture(this.textureSuppliers.usageIndicatorBackground(indicator));
+        TextureInfo fill = fetchTexture(this.textureSuppliers.usageIndicatorFill(indicator));
+        if (background.isValid()) {
+            drawTexture(graphics, background, guiX, guiY, guiWidth, guiHeight);
+            drawUsageIndicatorFill(graphics, settings, fill, guiX, guiY, guiWidth, guiHeight, usage);
+        } else {
+            // Without a background texture, the bar gets a Vanilla-like frame and the fill sits inside of it
+            float border = Math.min(Math.max(1.0f, uiScale), Math.min(width, height) / 2.0f);
+            float inset = metrics.toGui(Math.min(border * 2.0f, Math.max(0.0f, (Math.min(width, height) - 1.0f) / 2.0f)));
+            drawUsageIndicatorFrame(graphics, guiX, guiY, guiWidth, guiHeight, metrics.toGui(border), settings.frameColor());
+            drawUsageIndicatorFill(graphics, settings, fill, guiX + inset, guiY + inset, guiWidth - inset * 2.0f, guiHeight - inset * 2.0f, usage);
+        }
+
+        renderUsageIndicatorText(graphics, metrics, indicator, settings, snapshot, x + width / 2.0f, y + height + USAGE_INDICATOR_TEXT_SPACING * uiScale, uiScale);
+        if (settings.hidden()) {
+            drawPlaceholderOverlay(graphics, guiX, guiY, guiWidth, guiHeight);
+        }
+    }
+
+    private void drawUsageIndicatorFrame(GuiGraphics graphics, float x, float y, float width, float height, float border, int argb) {
+        float innerWidth = Math.max(0.0f, width - border * 2.0f);
+        drawSolidRect(graphics, x, y, border, height, argb);
+        drawSolidRect(graphics, x + width - border, y, border, height, argb);
+        drawSolidRect(graphics, x + border, y, innerWidth, border, argb);
+        drawSolidRect(graphics, x + border, y + height - border, innerWidth, border, argb);
+    }
+
+    private void drawUsageIndicatorFill(GuiGraphics graphics, EarlyLoadingUsageIndicator.Settings settings, TextureInfo fillTexture, float x, float y, float width, float height, float usage) {
+        if (usage <= 0.0f || width <= 0.0f || height <= 0.0f) {
+            return;
+        }
+        if (fillTexture.isValid()) {
+            drawProgressTextureClipped(graphics, fillTexture, x, y, width, height, 0.0f, usage);
+            return;
+        }
+        drawSolidRect(graphics, x, y, width * usage, height, settings.fillColor(usage));
+    }
+
+    private void renderUsageIndicatorText(GuiGraphics graphics, RenderMetrics metrics, EarlyLoadingUsageIndicator indicator, EarlyLoadingUsageIndicator.Settings settings,
+                                          UsageSnapshot snapshot, float centerX, float top, float uiScale) {
+        // No text until the first sample is done, like in the early window
+        if (this.font == null || snapshot == UsageSnapshot.UNKNOWN) {
+            return;
+        }
+        // The text only changes when a new sample arrives or the template gets edited, so it gets cached between frames
+        int index = indicator.ordinal();
+        IndicatorText cached = this.indicatorTexts[index];
+        if (cached == null || cached.snapshot() != snapshot || !cached.template().equals(settings.text())) {
+            cached = new IndicatorText(snapshot, settings.text(), EarlyLoadingUsageIndicator.sanitizeText(indicator.formatText(settings.text(), snapshot)));
+            this.indicatorTexts[index] = cached;
+        }
+        String text = cached.text();
+        float textScale = USAGE_INDICATOR_TEXT_BASE_SCALE * Math.max(USAGE_INDICATOR_TEXT_MIN_UI_SCALE, uiScale) * settings.textScale();
+        float guiAdjustedScale = textScale * metrics.guiScaleFactor();
+        if (text.isEmpty() || guiAdjustedScale <= 0.0f) {
+            return;
+        }
+        float textWidth = this.font.width(text) * textScale;
+        float textX = centerX - textWidth / 2.0f;
+        this.usageIndicatorTextBounds.put(indicator, new ElementBounds(metrics.toGui(textX), metrics.toGui(top), metrics.toGui(textWidth), metrics.toGui(this.font.lineHeight * textScale)));
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(metrics.toGui(textX), metrics.toGui(top));
+        graphics.pose().scale(guiAdjustedScale, guiAdjustedScale);
+        graphics.drawString(this.font, text, 0, 0, settings.textColor(), false);
+        graphics.pose().popMatrix();
+    }
+
     private void renderElementHoverIndicators(GuiGraphics graphics, double mouseX, double mouseY) {
         if (this.elementGeometries.isEmpty()) {
             return;
@@ -557,7 +697,8 @@ public class EarlyLoadingEditorScreen extends Screen {
                 continue;
             }
             boolean isSelected = element == this.selectedElement;
-            boolean hovered = geometry.bounds().contains(mouseX, mouseY);
+            EarlyLoadingUsageIndicator indicator = element.usageIndicator();
+            boolean hovered = (indicator != null) ? isUsageIndicatorHovered(indicator, mouseX, mouseY) : geometry.bounds().contains(mouseX, mouseY);
             ContextMenu menu = getContextMenuFor(element);
             boolean menuOpen = menu != null && menu.isOpen();
             if (!isSelected && !hovered && !menuOpen) {
@@ -885,7 +1026,10 @@ public class EarlyLoadingEditorScreen extends Screen {
     }
 
     private void drawSolidRect(GuiGraphics graphics, float x, float y, float width, float height, Color color, float alpha) {
-        int argb = toArgb(color, alpha);
+        drawSolidRect(graphics, x, y, width, height, toArgb(color, alpha));
+    }
+
+    private void drawSolidRect(GuiGraphics graphics, float x, float y, float width, float height, int argb) {
         int left = Math.round(x);
         int top = Math.round(y);
         int right = Math.max(left + 1, Math.round(x + width));
@@ -940,6 +1084,11 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Nullable
     private SelectableElement hitTestElement(double mouseX, double mouseY) {
+        // Usage indicators get rendered on top of the other elements, so they get hit first
+        EarlyLoadingUsageIndicator hoveredIndicator = hitTestUsageIndicator(mouseX, mouseY);
+        if (hoveredIndicator != null) {
+            return SelectableElement.fromUsageIndicator(hoveredIndicator);
+        }
         if (this.progressBarBounds != null && this.progressBarBounds.contains(mouseX, mouseY)) {
             return SelectableElement.PROGRESS_BAR;
         }
@@ -953,6 +1102,24 @@ public class EarlyLoadingEditorScreen extends Screen {
             }
         }
         return null;
+    }
+
+    @Nullable
+    private EarlyLoadingUsageIndicator hitTestUsageIndicator(double mouseX, double mouseY) {
+        // Reverse render order, so the indicator rendered last (on top) wins when they overlap
+        EarlyLoadingUsageIndicator[] indicators = EarlyLoadingUsageIndicator.values();
+        for (int i = indicators.length - 1; i >= 0; i--) {
+            if (isUsageIndicatorHovered(indicators[i], mouseX, mouseY)) {
+                return indicators[i];
+            }
+        }
+        return null;
+    }
+
+    private boolean isUsageIndicatorHovered(EarlyLoadingUsageIndicator indicator, double mouseX, double mouseY) {
+        ElementBounds bounds = this.usageIndicatorBounds.get(indicator);
+        ElementBounds textBounds = this.usageIndicatorTextBounds.get(indicator);
+        return (bounds != null && bounds.contains(mouseX, mouseY)) || (textBounds != null && textBounds.contains(mouseX, mouseY));
     }
 
     private void setSelectedElement(@Nullable SelectableElement element) {
@@ -1332,6 +1499,24 @@ public class EarlyLoadingEditorScreen extends Screen {
                     access.offsetY.setValue(offsetY);
                 });
             }
+            case CPU_INDICATOR, MEMORY_INDICATOR -> {
+                EarlyLoadingUsageIndicator indicator = element.usageIndicator();
+                if (indicator == null) {
+                    return;
+                }
+                EarlyLoadingUsageIndicator.OptionAccess access = indicator.options(options);
+                int widthConfig = Math.max(EarlyLoadingUsageIndicator.MIN_WIDTH, Math.round(newWidth / uiScale));
+                int heightConfig = Math.max(EarlyLoadingUsageIndicator.MIN_HEIGHT, Math.round(newHeight / uiScale));
+                // Indicators are anchored at the top center of the window
+                int offsetX = Math.round((newLeft - (screenWidth - newWidth) / 2.0f) / uiScale);
+                int offsetY = Math.round(newTop / uiScale);
+                applyOptionChange(() -> {
+                    access.width().setValue(widthConfig);
+                    access.height().setValue(heightConfig);
+                    access.offsetX().setValue(offsetX);
+                    access.offsetY().setValue(offsetY);
+                });
+            }
         }
     }
 
@@ -1344,6 +1529,8 @@ public class EarlyLoadingEditorScreen extends Screen {
             case WATERMARK_TOP_RIGHT -> this.watermarkContextMenus.get(WatermarkAnchor.TOP_RIGHT);
             case WATERMARK_BOTTOM_LEFT -> this.watermarkContextMenus.get(WatermarkAnchor.BOTTOM_LEFT);
             case WATERMARK_BOTTOM_RIGHT -> this.watermarkContextMenus.get(WatermarkAnchor.BOTTOM_RIGHT);
+            case CPU_INDICATOR -> this.usageIndicatorContextMenus.get(EarlyLoadingUsageIndicator.CPU);
+            case MEMORY_INDICATOR -> this.usageIndicatorContextMenus.get(EarlyLoadingUsageIndicator.MEMORY);
         };
     }
 
@@ -1353,6 +1540,7 @@ public class EarlyLoadingEditorScreen extends Screen {
         }
         this.contextMenus.clear();
         this.watermarkContextMenus.clear();
+        this.usageIndicatorContextMenus.clear();
         this.backgroundContextMenu = createBackgroundContextMenu();
         this.logoContextMenu = createLogoContextMenu();
         this.progressBarContextMenu = createProgressBarContextMenu();
@@ -1362,6 +1550,11 @@ public class EarlyLoadingEditorScreen extends Screen {
         for (WatermarkAnchor anchor : WatermarkAnchor.values()) {
             ContextMenu menu = createWatermarkContextMenu(anchor);
             this.watermarkContextMenus.put(anchor, menu);
+            registerContextMenu(menu);
+        }
+        for (EarlyLoadingUsageIndicator indicator : EarlyLoadingUsageIndicator.values()) {
+            ContextMenu menu = createUsageIndicatorContextMenu(indicator);
+            this.usageIndicatorContextMenus.put(indicator, menu);
             registerContextMenu(menu);
         }
     }
@@ -1498,6 +1691,154 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     }
 
+    private ContextMenu createUsageIndicatorContextMenu(EarlyLoadingUsageIndicator indicator) {
+
+        ContextMenu menu = new ContextMenu().setForceUIScale(true);
+        EarlyLoadingUsageIndicator.OptionAccess access = indicator.options(DrippyLoadingScreen.getOptions());
+        String prefix = indicator.getKey() + "_indicator";
+        String keyBase = "drippyloadingscreen.early_loading.context.usage_indicator";
+
+        addImageChooserEntry(menu, prefix + "_set_background", Component.translatable(keyBase + ".set_background"), access.backgroundTexturePath());
+        addImageChooserEntry(menu, prefix + "_set_fill", Component.translatable(keyBase + ".set_fill"), access.fillTexturePath());
+
+        menu.addSeparatorEntry(prefix + "_separator_after_image");
+
+        ContextMenu sizeMenu = new ContextMenu();
+        menu.addSubMenuEntry(prefix + "_size", Component.translatable(keyBase + ".size"), sizeMenu);
+        addIntegerInputEntry(sizeMenu, prefix + "_width", Component.translatable("drippyloadingscreen.early_loading.context.common.width"), access.width());
+        addIntegerInputEntry(sizeMenu, prefix + "_height", Component.translatable("drippyloadingscreen.early_loading.context.common.height"), access.height());
+
+        ContextMenu offsetMenu = new ContextMenu();
+        menu.addSubMenuEntry(prefix + "_offset", Component.translatable(keyBase + ".offset"), offsetMenu);
+        addIntegerInputEntry(offsetMenu, prefix + "_offset_x", Component.translatable("drippyloadingscreen.early_loading.context.common.offset_x"), access.offsetX());
+        addIntegerInputEntry(offsetMenu, prefix + "_offset_y", Component.translatable("drippyloadingscreen.early_loading.context.common.offset_y"), access.offsetY());
+
+        menu.addSeparatorEntry(prefix + "_separator_after_offset");
+
+        ContextMenu colorsMenu = new ContextMenu();
+        menu.addSubMenuEntry(prefix + "_colors", Component.translatable(keyBase + ".colors"), colorsMenu);
+        addColorInputEntry(colorsMenu, prefix + "_frame_color", Component.translatable(keyBase + ".frame_color"), access.frameColor())
+                .setTooltipSupplier((contextMenu, entry) -> UITooltip.of(Component.translatable(keyBase + ".frame_color.desc")));
+        addColorInputEntry(colorsMenu, prefix + "_low_usage_color", Component.translatable(keyBase + ".low_usage_color"), access.lowUsageColor())
+                .setTooltipSupplier((contextMenu, entry) -> UITooltip.of(Component.translatable(keyBase + ".low_usage_color.desc")));
+        addColorInputEntry(colorsMenu, prefix + "_high_usage_color", Component.translatable(keyBase + ".high_usage_color"), access.highUsageColor())
+                .setTooltipSupplier((contextMenu, entry) -> UITooltip.of(Component.translatable(keyBase + ".high_usage_color.desc")));
+        addColorInputEntry(colorsMenu, prefix + "_text_color", Component.translatable(keyBase + ".text_color"), access.textColor());
+
+        menu.addSeparatorEntry(prefix + "_separator_after_colors");
+
+        addStringInputEntry(menu, prefix + "_text", Component.translatable(keyBase + ".text"), access.text())
+                .setTooltipSupplier((contextMenu, entry) -> UITooltip.of(Component.translatable(keyBase + ".text.desc." + indicator.getKey())));
+        ContextMenuUtils.addRangeSliderInputContextMenuEntryTo(menu, prefix + "_text_scale", Component.translatable(keyBase + ".text_scale"),
+                        () -> (double) access.textScale().getValue(),
+                        value -> applyOptionChange(() -> access.textScale().setValue(snapTextScale(value))),
+                        true, access.textScale().getDefaultValue(), EarlyLoadingUsageIndicator.MIN_TEXT_SCALE, EarlyLoadingUsageIndicator.MAX_TEXT_SCALE,
+                        value -> Component.translatable(keyBase + ".text_scale.slider_label", String.format(Locale.ROOT, "%.2f", snapTextScale(value))))
+                .setStackable(false);
+
+        menu.addSeparatorEntry(prefix + "_separator_after_text");
+
+        menu.addValueCycleEntry(prefix + "_hide",
+                CommonCycles.cycleEnabledDisabled("drippyloadingscreen.early_loading.context.common.hide_element", access.hidden().getValue())
+                        .addCycleListener(value -> applyOptionChange(() -> access.hidden().setValue(value.getAsBoolean()))));
+
+        menu.addSeparatorEntry(prefix + "_separator_before_restore_aspect");
+        menu.addClickableEntry(prefix + "_restore_aspect", Component.translatable("drippyloadingscreen.early_loading.context.common.restore_aspect_ratio"),
+                (ctx, entry) -> restoreUsageIndicatorAspect(indicator)).addIsActiveSupplier((contextMenu, contextMenuEntry) -> canRestoreUsageIndicatorAspect(indicator));
+        return menu;
+
+    }
+
+    private static float snapTextScale(double value) {
+        double snapped = Math.round(value / USAGE_INDICATOR_TEXT_SCALE_STEP) * USAGE_INDICATOR_TEXT_SCALE_STEP;
+        return (float) Mth.clamp(snapped, EarlyLoadingUsageIndicator.MIN_TEXT_SCALE, EarlyLoadingUsageIndicator.MAX_TEXT_SCALE);
+    }
+
+    /**
+     * Adds a color entry that works like FancyMenu's own color entries: clicking it opens the color picker, and its sub menu also allows
+     * entering the color as HEX text and resetting it.
+     */
+    private ContextMenu.ClickableContextMenuEntry<?> addColorInputEntry(ContextMenu menu, String entryIdentifier, Component label, Options.Option<String> option) {
+        ContextMenu colorMenu = new ContextMenu();
+        colorMenu.addClickableEntry("input_via_color_picker", Component.translatable("fancymenu.context_menu.entries.color.input_via_color_picker"), (contextMenu, entry) -> {
+            contextMenu.closeMenuChain();
+            openColorPicker(label, option);
+        }).setIcon(MaterialIcons.DROPPER_EYE);
+        colorMenu.addClickableEntry("input_as_string", Component.translatable("fancymenu.context_menu.entries.color.input_as_string"), (contextMenu, entry) -> {
+            contextMenu.closeMenuChain();
+            TextInputWindowBody input = new TextInputWindowBody(null, value -> {
+                if (value != null) {
+                    applyOptionChange(() -> option.setValue(value.trim()));
+                }
+            });
+            input.setTextValidator(body -> TextValidators.HEX_COLOR_TEXT_VALIDATOR.get(body.getText()));
+            Dialogs.openGeneric(input, label, null, TextInputWindowBody.PIP_WINDOW_WIDTH, TextInputWindowBody.PIP_WINDOW_HEIGHT)
+                    .getSecond().setIcon(MaterialIcons.TEXT_FIELDS);
+            input.setText(option.getValue());
+        }).setIcon(MaterialIcons.TEXT_FIELDS);
+        colorMenu.addSeparatorEntry("separator_before_reset");
+        colorMenu.addClickableEntry("reset_to_default", Component.translatable("fancymenu.common_components.reset"),
+                        (contextMenu, entry) -> applyOptionChange(() -> option.setValue(option.getDefaultValue())))
+                .setIcon(MaterialIcons.UNDO);
+        colorMenu.addSeparatorEntry("separator_before_current_value_display");
+        colorMenu.addClickableEntry("current_value_display", Component.empty(), (contextMenu, entry) -> {})
+                .setLabelSupplier((contextMenu, entry) -> buildCurrentColorLabel(option.getValue()))
+                .setClickSoundEnabled(false)
+                .setChangeBackgroundColorOnHover(false)
+                .setIcon(MaterialIcons.INFO);
+        return menu.addEntry(ContextMenuUtils.createPrimaryActionSubMenuEntry(entryIdentifier, menu, label, colorMenu, "input_via_color_picker")
+                .setIcon(MaterialIcons.PALETTE));
+    }
+
+    /**
+     * Shows the current HEX value next to a swatch of the color itself.
+     */
+    private static Component buildCurrentColorLabel(@Nullable String hex) {
+        DrawableColor color = (hex != null && !hex.isBlank()) ? DrawableColor.of(hex) : DrawableColor.EMPTY;
+        Component value;
+        if (hex == null || hex.isBlank() || color == DrawableColor.EMPTY) {
+            value = Component.literal("---").setStyle(Style.EMPTY.withColor(UIBase.getUITheme().error_color.getColorInt()));
+        } else {
+            value = Component.literal("■ ").setStyle(Style.EMPTY.withColor(color.getColorInt() & 0xFFFFFF))
+                    .append(Component.literal(hex).setStyle(Style.EMPTY.withColor(UIBase.getUITheme().success_color.getColorInt())));
+        }
+        return Component.translatable("fancymenu.context_menu.entries.choose_or_set.current", value);
+    }
+
+    /**
+     * Opens FancyMenu's color picker. The picked color is only previewed while picking and gets saved once when the picker is done,
+     * because every saved option change rewrites the whole options file.
+     */
+    private void openColorPicker(Component title, Options.Option<String> option) {
+        String original = option.getValue();
+        DrawableColor preset = (original != null && !original.isBlank()) ? DrawableColor.of(original) : DrawableColor.EMPTY;
+        ColorPickerWindowBody picker = new ColorPickerWindowBody((preset != DrawableColor.EMPTY) ? preset : null,
+                color -> {
+                    if (color != null) {
+                        this.colorPreview = new EarlyLoadingUsageIndicator.ColorPreview(option, color.getHex());
+                        syncVisualOptionsFromConfig();
+                    }
+                },
+                color -> {
+                    this.colorPreview = null;
+                    if (color != null) {
+                        applyOptionChange(() -> option.setValue(color.getHex()));
+                    } else {
+                        syncVisualOptionsFromConfig();
+                    }
+                },
+                color -> {
+                    this.colorPreview = null;
+                    syncVisualOptionsFromConfig();
+                });
+        PiPWindow window = new PiPWindow(title)
+                .setScreen(picker)
+                .setForceFancyMenuUiScale(true)
+                .setMinSize(ColorPickerWindowBody.PIP_WINDOW_WIDTH, ColorPickerWindowBody.PIP_WINDOW_HEIGHT)
+                .setSize(ColorPickerWindowBody.PIP_WINDOW_WIDTH, ColorPickerWindowBody.PIP_WINDOW_HEIGHT);
+        PiPWindowHandler.INSTANCE.openWindowCentered(window, null);
+    }
+
     private void addIntegerInputEntry(ContextMenu menu, String entryIdentifier, Component label, Options.Option<Integer> option) {
         ContextMenuUtils.addIntegerInputContextMenuEntryTo(menu, entryIdentifier, label,
                         option::getValue,
@@ -1506,8 +1847,8 @@ public class EarlyLoadingEditorScreen extends Screen {
                 .setStackable(false);
     }
 
-    private void addStringInputEntry(ContextMenu menu, String entryIdentifier, Component label, Options.Option<String> option) {
-        ContextMenuUtils.addInputContextMenuEntryTo(menu, entryIdentifier, label,
+    private ContextMenu.ClickableContextMenuEntry<?> addStringInputEntry(ContextMenu menu, String entryIdentifier, Component label, Options.Option<String> option) {
+        return ContextMenuUtils.addInputContextMenuEntryTo(menu, entryIdentifier, label,
                         option::getValue,
                         value -> applyOptionChange(() -> option.setValue((value != null) ? value : option.getDefaultValue())),
                         true, option.getDefaultValue(), null, false, false, null, null)
@@ -1582,6 +1923,21 @@ public class EarlyLoadingEditorScreen extends Screen {
         }
     }
 
+    private void restoreUsageIndicatorAspect(EarlyLoadingUsageIndicator indicator) {
+        EarlyLoadingUsageIndicator.OptionAccess access = indicator.options(DrippyLoadingScreen.getOptions());
+        TextureDimensions dims = resolveTextureDimensions(access.backgroundTexturePath().getValue());
+        if (dims == null) {
+            dims = resolveTextureDimensions(access.fillTexturePath().getValue());
+        }
+        if (dims == null) {
+            LOGGER.warn("[DRIPPY LOADING SCREEN] Cannot restore aspect ratio for the {} usage indicator because no custom bar texture is available.", indicator.getKey());
+            return;
+        }
+        if (!restoreAspectRatioFromDimensions(access.width(), access.height(), EarlyLoadingUsageIndicator.MIN_WIDTH, EarlyLoadingUsageIndicator.MIN_HEIGHT, dims)) {
+            LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to compute aspect ratio for the {} usage indicator texture.", indicator.getKey());
+        }
+    }
+
     private boolean restoreAspectRatioFromDimensions(Options.Option<Integer> widthOption, Options.Option<Integer> heightOption, int minWidth, int minHeight, TextureDimensions dims) {
         AspectSize target = calculateAspectSize(widthOption.getValue(), heightOption.getValue(), dims.width(), dims.height(), minWidth, minHeight);
         if (target == null) {
@@ -1601,6 +1957,11 @@ public class EarlyLoadingEditorScreen extends Screen {
     private boolean canRestoreProgressAspect(Options options) {
         return hasCustomTexture(options.earlyLoadingBarBackgroundTexturePath.getValue())
                 || hasCustomTexture(options.earlyLoadingBarProgressTexturePath.getValue());
+    }
+
+    private boolean canRestoreUsageIndicatorAspect(EarlyLoadingUsageIndicator indicator) {
+        EarlyLoadingUsageIndicator.OptionAccess access = indicator.options(DrippyLoadingScreen.getOptions());
+        return hasCustomTexture(access.backgroundTexturePath().getValue()) || hasCustomTexture(access.fillTexturePath().getValue());
     }
 
     private boolean hasCustomWatermarkTexture(WatermarkAnchor anchor) {
@@ -1699,7 +2060,7 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     private void syncVisualOptionsFromConfig() {
         Options options = DrippyLoadingScreen.getOptions();
-        EarlyLoadingVisualOptions latest = EarlyLoadingVisualOptions.from(options);
+        EarlyLoadingVisualOptions latest = EarlyLoadingVisualOptions.from(options, this.colorPreview);
         if (!latest.equals(this.visualOptions)) {
             this.visualOptions = latest;
             this.textureSuppliers = new TextureSuppliers(latest);
@@ -1753,6 +2114,11 @@ public class EarlyLoadingEditorScreen extends Screen {
     }
 
     private boolean openContextMenuAt(double mouseX, double mouseY) {
+        EarlyLoadingUsageIndicator hoveredIndicator = hitTestUsageIndicator(mouseX, mouseY);
+        if (hoveredIndicator != null) {
+            setSelectedElement(SelectableElement.fromUsageIndicator(hoveredIndicator));
+            return openContextMenu(this.usageIndicatorContextMenus.get(hoveredIndicator));
+        }
         if (this.progressBarBounds != null && this.progressBarBounds.contains(mouseX, mouseY)) {
             setSelectedElement(SelectableElement.PROGRESS_BAR);
             return openContextMenu(this.progressBarContextMenu);
@@ -2059,23 +2425,33 @@ public class EarlyLoadingEditorScreen extends Screen {
     }
 
     private enum SelectableElement {
-        LOGO(null),
-        PROGRESS_BAR(null),
-        WATERMARK_TOP_LEFT(WatermarkAnchor.TOP_LEFT),
-        WATERMARK_TOP_RIGHT(WatermarkAnchor.TOP_RIGHT),
-        WATERMARK_BOTTOM_LEFT(WatermarkAnchor.BOTTOM_LEFT),
-        WATERMARK_BOTTOM_RIGHT(WatermarkAnchor.BOTTOM_RIGHT);
+        LOGO(null, null),
+        PROGRESS_BAR(null, null),
+        WATERMARK_TOP_LEFT(WatermarkAnchor.TOP_LEFT, null),
+        WATERMARK_TOP_RIGHT(WatermarkAnchor.TOP_RIGHT, null),
+        WATERMARK_BOTTOM_LEFT(WatermarkAnchor.BOTTOM_LEFT, null),
+        WATERMARK_BOTTOM_RIGHT(WatermarkAnchor.BOTTOM_RIGHT, null),
+        CPU_INDICATOR(null, EarlyLoadingUsageIndicator.CPU),
+        MEMORY_INDICATOR(null, EarlyLoadingUsageIndicator.MEMORY);
 
         @Nullable
         private final WatermarkAnchor watermarkAnchor;
+        @Nullable
+        private final EarlyLoadingUsageIndicator usageIndicator;
 
-        SelectableElement(@Nullable WatermarkAnchor watermarkAnchor) {
+        SelectableElement(@Nullable WatermarkAnchor watermarkAnchor, @Nullable EarlyLoadingUsageIndicator usageIndicator) {
             this.watermarkAnchor = watermarkAnchor;
+            this.usageIndicator = usageIndicator;
         }
 
         @Nullable
         private WatermarkAnchor watermarkAnchor() {
             return this.watermarkAnchor;
+        }
+
+        @Nullable
+        private EarlyLoadingUsageIndicator usageIndicator() {
+            return this.usageIndicator;
         }
 
         private static SelectableElement fromAnchor(WatermarkAnchor anchor) {
@@ -2084,6 +2460,13 @@ public class EarlyLoadingEditorScreen extends Screen {
                 case TOP_RIGHT -> WATERMARK_TOP_RIGHT;
                 case BOTTOM_LEFT -> WATERMARK_BOTTOM_LEFT;
                 case BOTTOM_RIGHT -> WATERMARK_BOTTOM_RIGHT;
+            };
+        }
+
+        private static SelectableElement fromUsageIndicator(EarlyLoadingUsageIndicator indicator) {
+            return switch (indicator) {
+                case CPU -> CPU_INDICATOR;
+                case MEMORY -> MEMORY_INDICATOR;
             };
         }
     }
@@ -2131,6 +2514,8 @@ public class EarlyLoadingEditorScreen extends Screen {
     private record LogoTexture(TextureInfo texture, boolean useBundledLayout) {}
 
     private record LoggerLine(String text, float alpha) {}
+
+    private record IndicatorText(UsageSnapshot snapshot, String template, String text) {}
 
     private record DebugLoggerMessage(String text, long createdAtNanos) {}
 
@@ -2237,9 +2622,18 @@ public class EarlyLoadingEditorScreen extends Screen {
             int bottomRightWidth,
             int bottomRightHeight,
             int bottomRightOffsetX,
-            int bottomRightOffsetY
+            int bottomRightOffsetY,
+            EarlyLoadingUsageIndicator.Settings cpuIndicator,
+            EarlyLoadingUsageIndicator.Settings memoryIndicator
     ) {
-        private static EarlyLoadingVisualOptions from(Options options) {
+        private EarlyLoadingUsageIndicator.Settings usageIndicator(EarlyLoadingUsageIndicator indicator) {
+            return switch (indicator) {
+                case CPU -> this.cpuIndicator;
+                case MEMORY -> this.memoryIndicator;
+            };
+        }
+
+        private static EarlyLoadingVisualOptions from(Options options, @Nullable EarlyLoadingUsageIndicator.ColorPreview colorPreview) {
             return new EarlyLoadingVisualOptions(
                     options.earlyLoadingBackgroundTexturePath.getValue(),
                     options.earlyLoadingBackgroundPreserveAspectRatio.getValue(),
@@ -2278,7 +2672,9 @@ public class EarlyLoadingEditorScreen extends Screen {
                     options.earlyLoadingBottomRightWatermarkTextureWidth.getValue(),
                     options.earlyLoadingBottomRightWatermarkTextureHeight.getValue(),
                     options.earlyLoadingBottomRightWatermarkTexturePositionOffsetX.getValue(),
-                    options.earlyLoadingBottomRightWatermarkTexturePositionOffsetY.getValue()
+                    options.earlyLoadingBottomRightWatermarkTexturePositionOffsetY.getValue(),
+                    EarlyLoadingUsageIndicator.CPU.options(options).read(colorPreview),
+                    EarlyLoadingUsageIndicator.MEMORY.options(options).read(colorPreview)
             );
         }
     }
@@ -2291,7 +2687,11 @@ public class EarlyLoadingEditorScreen extends Screen {
             @Nullable ResourceSupplier<ITexture> topLeft,
             @Nullable ResourceSupplier<ITexture> topRight,
             @Nullable ResourceSupplier<ITexture> bottomLeft,
-            @Nullable ResourceSupplier<ITexture> bottomRight
+            @Nullable ResourceSupplier<ITexture> bottomRight,
+            @Nullable ResourceSupplier<ITexture> cpuIndicatorBackground,
+            @Nullable ResourceSupplier<ITexture> cpuIndicatorFill,
+            @Nullable ResourceSupplier<ITexture> memoryIndicatorBackground,
+            @Nullable ResourceSupplier<ITexture> memoryIndicatorFill
     ) {
         private TextureSuppliers(EarlyLoadingVisualOptions options) {
             this(
@@ -2302,8 +2702,28 @@ public class EarlyLoadingEditorScreen extends Screen {
                     createSupplier(options.topLeftTexturePath()),
                     createSupplier(options.topRightTexturePath()),
                     createSupplier(options.bottomLeftTexturePath()),
-                    createSupplier(options.bottomRightTexturePath())
+                    createSupplier(options.bottomRightTexturePath()),
+                    createSupplier(options.cpuIndicator().backgroundTexturePath()),
+                    createSupplier(options.cpuIndicator().fillTexturePath()),
+                    createSupplier(options.memoryIndicator().backgroundTexturePath()),
+                    createSupplier(options.memoryIndicator().fillTexturePath())
             );
+        }
+
+        @Nullable
+        private ResourceSupplier<ITexture> usageIndicatorBackground(EarlyLoadingUsageIndicator indicator) {
+            return switch (indicator) {
+                case CPU -> this.cpuIndicatorBackground;
+                case MEMORY -> this.memoryIndicatorBackground;
+            };
+        }
+
+        @Nullable
+        private ResourceSupplier<ITexture> usageIndicatorFill(EarlyLoadingUsageIndicator indicator) {
+            return switch (indicator) {
+                case CPU -> this.cpuIndicatorFill;
+                case MEMORY -> this.memoryIndicatorFill;
+            };
         }
     }
 

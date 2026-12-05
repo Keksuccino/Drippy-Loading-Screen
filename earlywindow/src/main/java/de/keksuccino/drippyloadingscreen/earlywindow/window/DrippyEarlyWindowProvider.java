@@ -115,6 +115,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     private LoadedTexture bottomLeftWatermarkTexture;
     private LoadedTexture bottomRightWatermarkTexture;
     private boolean useBundledMojangLogo;
+    private EarlyWindowUsageIndicatorRenderer usageIndicators;
     private final ByteBuffer loggerVertexBuffer = BufferUtils.createByteBuffer(LOGGER_VERTEX_BUFFER_CAPACITY);
     private final List<DebugLoggerMessage> loggerDebugMessages = new ArrayList<>();
     private long lastDebugMessageNanos;
@@ -140,6 +141,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         this.options = new EarlyLoadingOptionsLoader(configDir).load();
         this.effectiveWindowTitle = this.options.windowTitle();
         this.colorScheme = resolveColorScheme();
+        this.usageIndicators = new EarlyWindowUsageIndicatorRenderer(this.options);
         this.assetsDirectory = arguments.get("assetsDir");
         this.assetIndex = arguments.get("assetIndex");
 
@@ -430,6 +432,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         float logoBottom = renderLogoLayer(uiScale);
         renderProgressBar(logoBottom, uiScale);
         renderWatermarks(uiScale);
+        this.usageIndicators.render(this.coreRenderer, this.windowWidth, this.windowHeight, uiScale, this.currentFrameTimestampNanos);
         renderLoggerOverlay(uiScale);
 
         this.coreRenderer.endFrame();
@@ -821,6 +824,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         loadConfiguredTexture(this.options.topRightWatermarkTexturePath(), true, texture -> this.topRightWatermarkTexture = texture, "top-right watermark texture");
         loadConfiguredTexture(this.options.bottomLeftWatermarkTexturePath(), true, texture -> this.bottomLeftWatermarkTexture = texture, "bottom-left watermark texture");
         loadConfiguredTexture(this.options.bottomRightWatermarkTexturePath(), true, texture -> this.bottomRightWatermarkTexture = texture, "bottom-right watermark texture");
+        this.usageIndicators.loadTextures((path, setter, label) -> loadConfiguredTexture(path, true, setter, label));
     }
 
     private TexturePathOrigin loadConfiguredTexture(String configuredPath, boolean supportApng, Consumer<LoadedTexture> setter, String label) {
@@ -850,6 +854,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         deleteTexture(this.topRightWatermarkTexture);
         deleteTexture(this.bottomLeftWatermarkTexture);
         deleteTexture(this.bottomRightWatermarkTexture);
+        this.usageIndicators.close();
         this.pendingWebTextures.clear();
     }
 

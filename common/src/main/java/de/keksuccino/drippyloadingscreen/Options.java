@@ -51,6 +51,33 @@ public class Options extends AbstractOptions {
     public final Option<Integer> earlyLoadingBottomRightWatermarkTexturePositionOffsetX = new Option<>(config, "early_loading_bottom_right_watermark_position_offset_x", 0, "early_loading");
     public final Option<Integer> earlyLoadingBottomRightWatermarkTexturePositionOffsetY = new Option<>(config, "early_loading_bottom_right_watermark_position_offset_y", 0, "early_loading");
     public final Option<Boolean> earlyLoadingHideLogger = new Option<>(config, "early_loading_hide_logger", false, "early_loading");
+    // CPU and memory usage indicators; their defaults need to match UsageIndicatorOptions#defaults of the earlywindow module
+    public final Option<Boolean> earlyLoadingHideCpuIndicator = new Option<>(config, "early_loading_hide_cpu_indicator", true, "early_loading");
+    public final Option<Integer> earlyLoadingCpuIndicatorWidth = new Option<>(config, "early_loading_cpu_indicator_width", 200, "early_loading");
+    public final Option<Integer> earlyLoadingCpuIndicatorHeight = new Option<>(config, "early_loading_cpu_indicator_height", 12, "early_loading");
+    public final Option<Integer> earlyLoadingCpuIndicatorPositionOffsetX = new Option<>(config, "early_loading_cpu_indicator_position_offset_x", 110, "early_loading"); // indicator is anchored at the top center of the window
+    public final Option<Integer> earlyLoadingCpuIndicatorPositionOffsetY = new Option<>(config, "early_loading_cpu_indicator_position_offset_y", 24, "early_loading");
+    public final Option<String> earlyLoadingCpuIndicatorBackgroundTexturePath = new Option<>(config, "early_loading_cpu_indicator_background_texture_path", "/config/fancymenu/assets/some_bar_background_image.png", "early_loading"); // supports PNG and APNG; bar falls back to a Vanilla-like frame if image not found
+    public final Option<String> earlyLoadingCpuIndicatorFillTexturePath = new Option<>(config, "early_loading_cpu_indicator_fill_texture_path", "/config/fancymenu/assets/some_bar_progress_image.png", "early_loading"); // supports PNG and APNG; fill falls back to the usage colors if image not found
+    public final Option<String> earlyLoadingCpuIndicatorFrameColor = new Option<>(config, "early_loading_cpu_indicator_frame_color", "#FFFFFF", "early_loading");
+    public final Option<String> earlyLoadingCpuIndicatorLowUsageColor = new Option<>(config, "early_loading_cpu_indicator_low_usage_color", "#007F00", "early_loading");
+    public final Option<String> earlyLoadingCpuIndicatorHighUsageColor = new Option<>(config, "early_loading_cpu_indicator_high_usage_color", "#FF7F00", "early_loading");
+    public final Option<String> earlyLoadingCpuIndicatorTextColor = new Option<>(config, "early_loading_cpu_indicator_text_color", "#FFFFFF", "early_loading");
+    public final Option<String> earlyLoadingCpuIndicatorText = new Option<>(config, "early_loading_cpu_indicator_text", "CPU: {usage}%", "early_loading"); // supports {usage}; no text gets rendered if empty
+    public final Option<Float> earlyLoadingCpuIndicatorTextScale = new Option<>(config, "early_loading_cpu_indicator_text_scale", 1.0F, "early_loading");
+    public final Option<Boolean> earlyLoadingHideMemoryIndicator = new Option<>(config, "early_loading_hide_memory_indicator", true, "early_loading");
+    public final Option<Integer> earlyLoadingMemoryIndicatorWidth = new Option<>(config, "early_loading_memory_indicator_width", 200, "early_loading");
+    public final Option<Integer> earlyLoadingMemoryIndicatorHeight = new Option<>(config, "early_loading_memory_indicator_height", 12, "early_loading");
+    public final Option<Integer> earlyLoadingMemoryIndicatorPositionOffsetX = new Option<>(config, "early_loading_memory_indicator_position_offset_x", -110, "early_loading"); // indicator is anchored at the top center of the window
+    public final Option<Integer> earlyLoadingMemoryIndicatorPositionOffsetY = new Option<>(config, "early_loading_memory_indicator_position_offset_y", 24, "early_loading");
+    public final Option<String> earlyLoadingMemoryIndicatorBackgroundTexturePath = new Option<>(config, "early_loading_memory_indicator_background_texture_path", "/config/fancymenu/assets/some_bar_background_image.png", "early_loading"); // supports PNG and APNG; bar falls back to a Vanilla-like frame if image not found
+    public final Option<String> earlyLoadingMemoryIndicatorFillTexturePath = new Option<>(config, "early_loading_memory_indicator_fill_texture_path", "/config/fancymenu/assets/some_bar_progress_image.png", "early_loading"); // supports PNG and APNG; fill falls back to the usage colors if image not found
+    public final Option<String> earlyLoadingMemoryIndicatorFrameColor = new Option<>(config, "early_loading_memory_indicator_frame_color", "#FFFFFF", "early_loading");
+    public final Option<String> earlyLoadingMemoryIndicatorLowUsageColor = new Option<>(config, "early_loading_memory_indicator_low_usage_color", "#007F00", "early_loading");
+    public final Option<String> earlyLoadingMemoryIndicatorHighUsageColor = new Option<>(config, "early_loading_memory_indicator_high_usage_color", "#FF7F00", "early_loading");
+    public final Option<String> earlyLoadingMemoryIndicatorTextColor = new Option<>(config, "early_loading_memory_indicator_text_color", "#FFFFFF", "early_loading");
+    public final Option<String> earlyLoadingMemoryIndicatorText = new Option<>(config, "early_loading_memory_indicator_text", "Memory: {used}/{max} MB ({usage}%)", "early_loading"); // supports {usage}, {used} and {max}; no text gets rendered if empty
+    public final Option<Float> earlyLoadingMemoryIndicatorTextScale = new Option<>(config, "early_loading_memory_indicator_text_scale", 1.0F, "early_loading");
 
     public Options() {
         this.config.syncConfig();
