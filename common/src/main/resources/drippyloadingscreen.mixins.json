@@ -5,6 +5,7 @@
   "client": [
     "client.IMixinLoadingOverlay",
     "client.IMixinMinecraft",
+    "client.AccessorMixinProgressBarElement",
     "client.MixinAbstractEditorElement",
     "client.MixinCustomizationOverlay",
     "client.MixinCustomizationOverlayUI",
