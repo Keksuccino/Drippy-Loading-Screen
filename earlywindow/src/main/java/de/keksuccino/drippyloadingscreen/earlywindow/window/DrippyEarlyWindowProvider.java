@@ -3,6 +3,7 @@ package de.keksuccino.drippyloadingscreen.earlywindow.window;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyLoadingOptions;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyLoadingOptionsLoader;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyWindowLaunchSize;
+import de.keksuccino.drippyloadingscreen.earlywindow.window.offscreen.EarlyWindowOffscreenMode;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.sync.EarlyWindowReferenceSizeStore;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader.LoadedTexture;
@@ -131,6 +132,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
 
     @Override
     public void initialize(ProgramArgs arguments) {
+        EarlyWindowOffscreenMode.detect();
         this.gameDirectory = FMLPaths.GAMEDIR.get();
         this.textureLoader = new EarlyWindowTextureLoader(this.gameDirectory, DrippyEarlyWindowProvider.class.getClassLoader());
         Path configDir = FMLPaths.CONFIGDIR.get();
@@ -163,6 +165,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
 
     private void setupWindow(String[] arguments) {
         GLFWErrorCallback.createPrint(System.err).set();
+        EarlyWindowOffscreenMode.prepareBackendInit();
         if (!GLFW.glfwInit()) {
             throw new IllegalStateException("[DRIPPY LOADING SCREEN] Failed to initialize GLFW for Drippy early window!");
         }
@@ -186,6 +189,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_FORWARD_COMPAT, GLFW.GLFW_TRUE);
         GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_TRUE);
         GLFW.glfwWindowHint(GLFW.GLFW_RESIZABLE, GLFW.GLFW_TRUE);
+        EarlyWindowOffscreenMode.prepareWindowCreation();
         if (FMLConfig.getBoolConfigValue(FMLConfig.ConfigValue.DEBUG_OPENGL)) {
             GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_DEBUG_CONTEXT, GLFW.GLFW_TRUE);
         }
@@ -196,7 +200,8 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         }
 
         centerWindow();
-        if (launchSize.maximized()) {
+        // Off-screen test clients stay windowed, because maximizing can show the window
+        if (launchSize.maximized() && !EarlyWindowOffscreenMode.isEnabled()) {
             GLFW.glfwMaximizeWindow(this.window);
             updateWindowBounds();
         }
@@ -215,7 +220,9 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
             this.windowY = y;
         });
 
-        GLFW.glfwShowWindow(this.window);
+        if (!EarlyWindowOffscreenMode.isEnabled()) {
+            GLFW.glfwShowWindow(this.window);
+        }
         GLFW.glfwMakeContextCurrent(0L);
         this.running = true;
     }
@@ -409,6 +416,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         GLFW.glfwWindowHint(GLFW.GLFW_CLIENT_API, GLFW.GLFW_NO_API);
         GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE);
         GLFW.glfwWindowHint(GLFW.GLFW_RESIZABLE, GLFW.GLFW_TRUE);
+        EarlyWindowOffscreenMode.prepareWindowCreation();
 
         long replacementWindow = GLFW.glfwCreateWindow(this.windowWidth, this.windowHeight, this.effectiveWindowTitle, 0L, 0L);
         if (replacementWindow == 0L) {
@@ -420,8 +428,11 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         if (oldWindow != 0L) {
             GLFW.glfwDestroyWindow(oldWindow);
         }
-        GLFW.glfwShowWindow(replacementWindow);
-        if (maximized) {
+        // Off-screen test clients keep the handoff window hidden and windowed
+        if (!EarlyWindowOffscreenMode.isEnabled()) {
+            GLFW.glfwShowWindow(replacementWindow);
+        }
+        if (maximized && !EarlyWindowOffscreenMode.isEnabled()) {
             GLFW.glfwMaximizeWindow(replacementWindow);
         }
         this.window = replacementWindow;
@@ -475,6 +486,8 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     @Override
     public void crash(String message) {
         LOGGER.error("Early window crash: {}", message);
+        // The dialog would show up on screen
+        if (EarlyWindowOffscreenMode.isEnabled()) return;
         TinyFileDialogs.tinyfd_messageBox("Drippy Loading Screen", message, "ok", "error", 1);
     }
 
