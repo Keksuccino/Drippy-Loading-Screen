@@ -13,6 +13,7 @@ import de.keksuccino.drippyloadingscreen.customization.DrippyOverlayScreen;
 import de.keksuccino.drippyloadingscreen.mixin.MixinCache;
 import de.keksuccino.fancymenu.customization.ScreenCustomization;
 import de.keksuccino.fancymenu.customization.element.AbstractElement;
+import de.keksuccino.fancymenu.customization.element.elements.progressbar.ProgressBarElement;
 import de.keksuccino.fancymenu.customization.layer.ScreenCustomizationLayer;
 import de.keksuccino.fancymenu.customization.layer.ScreenCustomizationLayerHandler;
 import de.keksuccino.fancymenu.events.screen.*;
@@ -78,6 +79,7 @@ public class MixinLoadingOverlay {
         this.lastScreenWidthDrippy = Minecraft.getInstance().getWindow().getGuiScaledWidth();
         this.lastScreenHeightDrippy = Minecraft.getInstance().getWindow().getGuiScaledHeight();
         this.initOverlayScreenDrippy(false);
+        this.resetProgressBars_Drippy();
         this.setBackgroundOpacityDrippy(1.0F);
         this.setElementsOpacityDrippy(1.0F);
         this.tickOverlayUpdateDrippy();
@@ -324,6 +326,23 @@ public class MixinLoadingOverlay {
         drippyOverlayScreen = new DrippyOverlayScreen();
         ScreenCustomizationLayerHandler.registerScreen(drippyOverlayScreen);
         this.getLayerDrippy(); //dummy call to let the method set loadEarly to true
+    }
+
+    /**
+     * FancyMenu's progress bars remember their animated progress across element rebuilds, so resizing the window doesn't restart their animation.<br>
+     * That memory outlives the loading screen too, so the bars of a new loading screen have to start at 0 again. Without this, they would start at
+     * the progress the previous loading screen ended with and shrink back to the actual progress from there.<br>
+     * Only call this when a new loading screen starts, never on resize, or resizing would restart the bars.
+     */
+    @Unique
+    private void resetProgressBars_Drippy() {
+        ScreenCustomizationLayer layer = this.getLayerDrippy();
+        if (layer == null) return;
+        for (AbstractElement element : layer.allElements) {
+            if (element instanceof ProgressBarElement) {
+                ((AccessorMixinProgressBarElement) element).invokeSetSmoothedProgress_Drippy(0.0F);
+            }
+        }
     }
 
     @Unique
