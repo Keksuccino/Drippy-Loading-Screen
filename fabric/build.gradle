@@ -79,6 +79,12 @@ tasks.named("sourcesJar", Jar) {
     from(project(":common").sourceSets.main.allSource)
 }
 
+// Loom runs the game on the JVM Gradle runs on, so the runs use the project's Java 17 toolchain instead, like Minecraft 1.20.1 itself.
+// This keeps the runtime in line with fabric.loom.runtimeJavaCompatibilityVersion in gradle.properties.
+tasks.withType(net.fabricmc.loom.task.AbstractRunTask).configureEach {
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
     workingDir = layout.buildDirectory.dir("test-working-directory").get().asFile
