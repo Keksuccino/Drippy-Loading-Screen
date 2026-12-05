@@ -1,0 +1,26 @@
+plugins {
+    id 'java-library'
+}
+
+// Plain Java code of the early loading screen, shared by the early window (earlywindow module) and the early loading editor of the mod.
+// It has no Minecraft, mod loader or FancyMenu dependencies, because the early window runs before any of them get loaded.
+// The early window shades it under its own package, so it doesn't clash with the copy in the mod jar.
+
+base {
+    archivesName = "${mod_id}-earlyshared"
+}
+
+dependencies {
+    compileOnly "org.apache.logging.log4j:log4j-api:2.25.2"
+    compileOnly "org.jetbrains:annotations:24.1.0"
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
+    testImplementation "org.apache.logging.log4j:log4j-api:2.25.2"
+    testCompileOnly "org.jetbrains:annotations:24.1.0"
+    testRuntimeOnly "org.apache.logging.log4j:log4j-core:2.25.2"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.2"
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
