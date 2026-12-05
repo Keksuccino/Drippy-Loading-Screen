@@ -28,6 +28,7 @@ dependencies {
     compileOnly "maven.modrinth:konkrete:1.11.1-26.2-fabric"
 	compileOnly "maven.modrinth:fancymenu:${fancymenu_version}-${fancymenu_minecraft_version}-fabric"
     compileOnly "net.objecthunter:exp4j:0.4.8"
+    compileOnly project(":earlyshared")
 }
 
 publishing {
