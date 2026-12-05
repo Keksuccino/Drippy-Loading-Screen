@@ -3,11 +3,11 @@ package de.keksuccino.drippyloadingscreen.earlywindow.window;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyLoadingOptions;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyLoadingOptionsLoader;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyWindowLaunchSize;
+import de.keksuccino.drippyloadingscreen.earlywindow.window.overlay.EarlyWindowLoadingOverlayFactory;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.sync.EarlyWindowReferenceSizeStore;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader.LoadedTexture;
 import java.io.IOException;
-import java.lang.reflect.Constructor;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -73,9 +73,10 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     };
     private static final float MOJANG_LOGO_U_OVERLAP = 0.0625f;
     private static final Duration WEB_TEXTURE_TIMEOUT = Duration.ofSeconds(20);
+    private static final long RENDER_THREAD_STOP_TIMEOUT_MILLIS = 30_000L;
 
     private long window;
-    private boolean running;
+    private volatile boolean running;
     private int windowWidth;
     private int windowHeight;
     private int baseWindowWidth = 1;
@@ -86,7 +87,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     private int windowY;
     private Runnable ticker = EMPTY_TICK;
     private String glVersion = "3.2";
-    private Constructor<?> overlayConstructor;
+    private EarlyWindowLoadingOverlayFactory overlayFactory;
     private Thread renderThread;
     private GLCapabilities renderCapabilities;
     private final ConcurrentLinkedQueue<PendingTextureUpload> pendingWebTextures = new ConcurrentLinkedQueue<>();
@@ -246,16 +247,41 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         this.renderThread.start();
     }
 
-    private void renderLoop() {
-        GLFW.glfwMakeContextCurrent(this.window);
-        this.renderCapabilities = GL.createCapabilities();
-        GL.setCapabilities(this.renderCapabilities);
-        this.glVersion = Optional.ofNullable(GL11.glGetString(GL11.GL_VERSION)).orElse(this.glVersion);
-        GLFW.glfwSwapInterval(1);
-        loadTextures();
-        this.lastProgressSampleNanos = System.nanoTime();
-
+    /**
+     * Stops the render thread and waits until it released the GL context of the window, so the calling thread can take the context over.
+     * The render thread only checks {@link #running} between frames, so it can need a while to stop, for example when it still loads big textures.
+     * Taking the context over while the render thread still has it makes every GL call of the new owner fail, so this waits as long as NeoForge's
+     * own early window does and shows an error instead of crashing if the render thread is stuck.
+     */
+    private void stopRenderThread() {
+        this.running = false;
+        this.ticker = EMPTY_TICK;
+        Thread thread = this.renderThread;
+        if (thread == null) {
+            return;
+        }
         try {
+            thread.join(RENDER_THREAD_STOP_TIMEOUT_MILLIS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        if (thread.isAlive()) {
+            crash("The early loading screen seems stuck and can't hand the game window over to Minecraft.");
+            System.exit(1);
+        }
+    }
+
+    private void renderLoop() {
+        // Everything has to run inside the try block, so the GL context always gets released, even if something fails. Otherwise, stopRenderThread() can't hand it over.
+        try {
+            GLFW.glfwMakeContextCurrent(this.window);
+            this.renderCapabilities = GL.createCapabilities();
+            GL.setCapabilities(this.renderCapabilities);
+            this.glVersion = Optional.ofNullable(GL11.glGetString(GL11.GL_VERSION)).orElse(this.glVersion);
+            GLFW.glfwSwapInterval(1);
+            loadTextures();
+            this.lastProgressSampleNanos = System.nanoTime();
+
             while (this.running && !GLFW.glfwWindowShouldClose(this.window)) {
                 GL.setCapabilities(this.renderCapabilities);
                 drawFrame();
@@ -276,15 +302,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
 
     @Override
     public long setupMinecraftWindow(IntSupplier width, IntSupplier height, Supplier<String> title, LongSupplier monitor) {
-        this.running = false;
-        this.ticker = EMPTY_TICK;
-        if (this.renderThread != null) {
-            try {
-                this.renderThread.join(2000);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        stopRenderThread();
 
         GLFW.glfwMakeContextCurrent(this.window);
         GL.createCapabilities();
@@ -305,32 +323,20 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
 
     @Override
     public <T> Supplier<T> loadingOverlay(Supplier<?> mc, Supplier<?> ri, Consumer<Optional<Throwable>> ex, boolean fade) {
-        if (this.overlayConstructor == null) {
-            throw new IllegalStateException("[DRIPPY LOADING SCREEN] Custom loading overlay is not available yet!");
+        EarlyWindowLoadingOverlayFactory factory = this.overlayFactory;
+        if (factory == null) {
+            throw new IllegalStateException("[DRIPPY LOADING SCREEN] Loading overlay is not available yet!");
         }
         return () -> {
-            try {
-                Object overlay = overlayConstructor.newInstance(mc.get(), ri.get(), ex, fade);
-                @SuppressWarnings("unchecked")
-                T castOverlay = (T) overlay;
-                return castOverlay;
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("[DRIPPY LOADING SCREEN] Failed to create Drippy loading overlay!", e);
-            }
+            @SuppressWarnings("unchecked")
+            T overlay = (T) factory.create(mc.get(), ri.get(), ex, fade);
+            return overlay;
         };
     }
 
     @Override
     public void updateModuleReads(ModuleLayer layer) {
-        try {
-            ClassLoader loader = Thread.currentThread().getContextClassLoader();
-            var overlayClass = Class.forName("de.keksuccino.drippyloadingscreen.neoforge.CustomLoadingOverlay", false, loader);
-            var minecraftClass = Class.forName("net.minecraft.client.Minecraft", false, loader);
-            var reloadClass = Class.forName("net.minecraft.server.packs.resources.ReloadInstance", false, loader);
-            this.overlayConstructor = overlayClass.getConstructor(minecraftClass, reloadClass, Consumer.class, boolean.class);
-        } catch (Exception e) {
-            throw new IllegalStateException("[DRIPPY LOADING SCREEN] Custom loading overlay class missing!", e);
-        }
+        this.overlayFactory = EarlyWindowLoadingOverlayFactory.resolve(Thread.currentThread().getContextClassLoader());
     }
 
     @Override
