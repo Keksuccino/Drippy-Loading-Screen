@@ -52,6 +52,7 @@ public class MixinLoadingOverlay {
 
     @Shadow private float currentProgress;
     @Shadow private long fadeInStart;
+    @Shadow private long fadeOutStart;
     @Shadow @Final private boolean fadeIn;
 
     @Inject(method = "<init>", at = @At("RETURN"))
@@ -118,6 +119,17 @@ public class MixinLoadingOverlay {
     @Inject(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;setOverlay(Lnet/minecraft/client/gui/screens/Overlay;)V"))
     private void beforeCloseOverlayDrippy(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo info) {
         EventHandler.INSTANCE.postEvent(new CloseScreenEvent(drippyOverlayScreen, null));
+    }
+
+    /**
+     * @reason Starts the fade-out timer again once loading finished and the next screen got initialized. Mods can do heavy work there, like Iris,
+     * which compiles its shader pack when the title screen gets initialized for the first time. Forge and NeoForge start the fade-out timer before that work,
+     * so without this, the whole fade-out would be over before the next frame and the loading screen would vanish without fading out.
+     */
+    @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/Screen;init(II)V", shift = At.Shift.AFTER))
+    private void after_Screen_init_in_tick_Drippy(CallbackInfo info) {
+        if (this.shouldRenderVanillaDrippy()) return;
+        this.fadeOutStart = Util.getMillis();
     }
 
     @Inject(method = "extractProgressBar", at = @At("HEAD"), cancellable = true)
