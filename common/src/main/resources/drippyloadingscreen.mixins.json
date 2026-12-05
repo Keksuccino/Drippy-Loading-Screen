@@ -12,6 +12,7 @@
     "client.MixinElementBuilder",
     "client.MixinImageElement",
     "client.MixinImageMenuBackground",
+    "client.MixinInputConstants",
     "client.MixinLayout",
     "client.MixinLayoutEditorScreen",
     "client.MixinLayoutEditorUI",
@@ -19,8 +20,10 @@
     "client.MixinMenuBackgroundBuilder",
     "client.MixinPlayerEntityElement",
     "client.MixinProgressBarElement",
+    "client.MixinRenderSystem",
     "client.MixinScreenCustomization",
-    "client.MixinScreenCustomizationLayer"
+    "client.MixinScreenCustomizationLayer",
+    "client.MixinWindow"
   ],
   "mixins": [
     "client.MixinFontManager",
