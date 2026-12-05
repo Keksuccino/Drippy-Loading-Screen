@@ -32,6 +32,8 @@ JAVA_HOME=$(/usr/libexec/java_home -v 21) sh offscreen_client.sh forge
   overwrite each other's config backups and game files. The script compiles the loader before waiting for the lock.
 - For (Neo)Forge, it also sets `earlyWindowControl = false` in `<game directory>/config/fml.toml` for the run.
   The early loading window opens before any mod code runs, so the FML config is the only way to keep it closed.
+  This also keeps Drippy's own early loading window (the `earlywindow` module) disabled. To test that window, see
+  "Testing the early loading window" below.
 - It sets `soundCategory_master:0.0` in `<game directory>/options.txt` for the run, so test clients stay silent.
 - All of these files get restored when the script exits.
 - The game log contains `[DRIPPY LOADING SCREEN] Off-screen test client mode is active!` when the mode works.
@@ -48,6 +50,32 @@ JAVA_HOME=$(/usr/libexec/java_home -v 21) sh offscreen_client.sh forge
 - `MixinWindow` creates the game window hidden and unfocused, and keeps it windowed, because GLFW always shows fullscreen windows.
 - `MixinInputConstants` skips the game's mouse grab and release, so the real cursor never gets moved or locked,
   for example when a test enters or leaves a world.
+
+### Testing the early loading window
+
+```bash
+DRIPPY_TEST_EARLY_WINDOW=true JAVA_HOME=$(/usr/libexec/java_home -v 21) sh offscreen_client.sh forge
+```
+
+- Forge only loads early window providers from its own launcher libraries, never from the mods folder. So Drippy's `earlywindow` module
+  is a ModLauncher transformation service (`earlywindow/.../bootstrap/DrippyEarlyWindowTransformationService`), which takes the window
+  of Forge's own early loading screen over as soon as it gets initialized (`DrippyEarlyWindowProvider#takeOverForgeEarlyWindow`).
+- With `DRIPPY_TEST_EARLY_WINDOW=true`, the script sets `earlyWindowControl = true` in `<game directory>/config/fml.toml` for the run
+  instead, so Forge opens its early window. The Forge client task copies the current `earlywindow` jar into the `mods` folder of the
+  game directory before every launch.
+- **Forge creates and shows its early window before any Drippy code runs, so this test mode shows a window on the screen for a moment,
+  and it can take the focus.** The early window module's off-screen mode (`earlywindow/.../window/offscreen/EarlyWindowOffscreenMode`)
+  hides the window as soon as Drippy takes it over. It reads the same `DRIPPY_TEST_OFFSCREEN` variable and only works for the dev launch
+  targets of Forge. Only run this test when a change actually affects the early loading window, and tell the user before.
+- The game log contains `[DRIPPY LOADING SCREEN] Drippy's early loading screen took over the early window of Forge.` when the takeover
+  works, and `[DRIPPY LOADING SCREEN] Off-screen test client mode is active! The early loading window gets hidden as soon as Drippy takes it over.`
+  when the off-screen mode works.
+- To see what the early window renders, set `DRIPPY_TEST_EARLY_WINDOW_CAPTURE_DIR` to an absolute directory path. The hidden window has
+  no usable default framebuffer on every platform, so in off-screen mode `EarlyWindowFrameCapture` (next to `EarlyWindowOffscreenMode`)
+  renders a frame into its own framebuffer every 2 seconds and saves it as `early_window_<number>.png` in that directory, up to 30 frames
+  per launch. The game log contains `[DRIPPY LOADING SCREEN] Captured early window frame: <file>` for every capture.
+- The early window reads Drippy's options before Drippy itself runs, so options for the early window of a test run have to be in
+  `<game directory>/config/drippyloadingscreen/options.txt` before the launch.
 
 ### Writing in-game tests
 

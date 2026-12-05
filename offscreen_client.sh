@@ -2,6 +2,7 @@
 # Launches a dev client that never shows a window or takes focus. See TESTING_GUIDELINES.md.
 # Usage: sh offscreen_client.sh <loader module> [additional Gradle arguments]
 # Set JAVA_HOME to the project's Java version before running it.
+# Set DRIPPY_TEST_EARLY_WINDOW=true to test Drippy's own early loading window (earlywindow module) on Forge, see TESTING_GUIDELINES.md.
 # Set DRIPPY_TEST_RUN_DIR to a folder name in the project root to run a separate game instance instead of the default one
 # (fabric/run_client for Fabric, run_client for (Neo)Forge).
 
@@ -15,6 +16,9 @@ cd "$(dirname "$0")" || exit 1
 
 # Config overrides for the run, restored when the script exits:
 # - (Neo)Forge opens its early loading window before any mod code runs, so only its FML config can keep it closed.
+#   That also keeps Drippy's own early loading window (earlywindow module) disabled, because it takes the window of Forge's early window over.
+#   With DRIPPY_TEST_EARLY_WINDOW=true, Forge opens its early window, which Drippy takes over and hides right away. Forge shows the window
+#   for a moment before Drippy can hide it, see TESTING_GUIDELINES.md.
 # - The game's master volume is 0, so test clients stay silent.
 # Fabric has its own game directory in its module folder, (Neo)Forge uses the one in the project root
 DEFAULT_RUN_DIR="run_client"
@@ -22,6 +26,11 @@ if [ "$LOADER" = "fabric" ]; then
     DEFAULT_RUN_DIR="fabric/run_client"
 fi
 RUN_DIR="${DRIPPY_TEST_RUN_DIR:-$DEFAULT_RUN_DIR}"
+# Drippy's early loading window only exists on Forge
+TEST_EARLY_WINDOW=false
+if [ "$DRIPPY_TEST_EARLY_WINDOW" = "true" ] && [ "$LOADER" = "forge" ]; then
+    TEST_EARLY_WINDOW=true
+fi
 FML_CONFIG="$RUN_DIR/config/fml.toml"
 GAME_OPTIONS="$RUN_DIR/options.txt"
 CLIENT_LOCK="$RUN_DIR/.offscreen-client.lock"
@@ -106,7 +115,9 @@ trap restore_all EXIT
 trap 'exit 130' INT TERM
 acquire_client_lock
 override_config "$GAME_OPTIONS" soundCategory_master "soundCategory_master:0.0"
-if [ "$LOADER" != "fabric" ]; then
+if [ "$TEST_EARLY_WINDOW" = true ]; then
+    override_config "$FML_CONFIG" earlyWindowControl "earlyWindowControl = true"
+elif [ "$LOADER" != "fabric" ]; then
     override_config "$FML_CONFIG" earlyWindowControl "earlyWindowControl = false"
 fi
 

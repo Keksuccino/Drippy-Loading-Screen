@@ -114,7 +114,8 @@ public class DrippyEditTab extends ExtendedButton {
             Minecraft.getInstance().setScreen(new DrippyOverlayScreen());
         }).setIcon(ContextMenu.IconFactory.getIcon("edit"));
 
-        if (Services.PLATFORM.getPlatformName().equalsIgnoreCase("neoforge")) {
+        // Forge is the only loader of this Minecraft version with an early loading screen
+        if (Services.PLATFORM.getPlatformName().equalsIgnoreCase("forge")) {
 
             menu.addClickableEntry("customize_early_loading_screen", Component.translatable("drippyloadingscreen.settings.customize_early_loading_screen"), (contextMenu, entry) -> {
                         if (DrippyLoadingScreen.isEarlyLoadingModulePresent()) {

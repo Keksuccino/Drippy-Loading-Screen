@@ -71,12 +71,15 @@ loom {
 
 tasks.withType(JavaCompile).configureEach {
     source(project(":common").sourceSets.main.allSource)
+    source(project(":earlyshared").sourceSets.main.allSource)
 }
 tasks.withType(Javadoc).configureEach {
     source(project(":common").sourceSets.main.allJava)
+    source(project(":earlyshared").sourceSets.main.allJava)
 }
 tasks.named("sourcesJar", Jar) {
     from(project(":common").sourceSets.main.allSource)
+    from(project(":earlyshared").sourceSets.main.allSource)
 }
 
 // Loom runs the game on the JVM Gradle runs on, so the runs use the project's Java 17 toolchain instead, like Minecraft 1.20.1 itself.

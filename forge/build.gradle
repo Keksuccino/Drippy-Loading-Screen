@@ -84,6 +84,17 @@ dependencies {
     compileOnly project(":common")
 }
 
+// The early window module only gets loaded from the mods folder, so the client run gets the current early window jar in its mods folder
+def earlywindowJarProvider = project(":earlywindow").tasks.named("shadowJar")
+def copyEarlyWindowClient = tasks.register("copyEarlyWindowJarToClientMods", Copy) {
+    dependsOn earlywindowJarProvider
+    from earlywindowJarProvider.flatMap { it.archiveFile }.map { it.asFile }
+    into rootProject.layout.projectDirectory.dir((project.findProperty('drippy_client_run_dir') ?: 'run_client') + "/mods")
+}
+
+// ForgeGradle creates its run tasks late, so the dependency gets added once the task exists
+tasks.matching { it.name == "Client" }.configureEach { dependsOn(copyEarlyWindowClient) }
+
 // Exclude Fabric Loader from Forge
 configurations {
     runtimeClasspath    { exclude group: 'net.fabricmc', module: 'fabric-loader' }
@@ -95,12 +106,15 @@ configurations {
 
 tasks.withType(JavaCompile).configureEach {
     source(project(":common").sourceSets.main.allSource)
+    source(project(":earlyshared").sourceSets.main.allSource)
 }
 tasks.withType(Javadoc).configureEach {
     source(project(":common").sourceSets.main.allJava)
+    source(project(":earlyshared").sourceSets.main.allJava)
 }
 tasks.named("sourcesJar", Jar) {
     from(project(":common").sourceSets.main.allSource)
+    from(project(":earlyshared").sourceSets.main.allSource)
 }
 
 processResources {

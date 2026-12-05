@@ -4,7 +4,7 @@ import java.io.File;
 import de.keksuccino.drippyloadingscreen.customization.DrippyOverlayScreen;
 import de.keksuccino.drippyloadingscreen.customization.elements.Elements;
 import de.keksuccino.drippyloadingscreen.customization.placeholders.Placeholders;
-import de.keksuccino.fancymenu.customization.ScreenCustomization;
+import de.keksuccino.drippyloadingscreen.customization.requirements.Requirements;
 import de.keksuccino.fancymenu.customization.screen.identifier.UniversalScreenIdentifierRegistry;
 import de.keksuccino.fancymenu.util.event.acara.EventHandler;
 import de.keksuccino.drippyloadingscreen.platform.Services;
@@ -43,8 +43,6 @@ public class DrippyLoadingScreen {
 
 			EventHandler.INSTANCE.registerListenersOf(new DrippyEvents());
 
-            EventHandler.INSTANCE.registerListenersOf(new Test());
-
 		}
 
 	}
@@ -56,14 +54,14 @@ public class DrippyLoadingScreen {
 			//Register universal identifier for Drippy screen
 			UniversalScreenIdentifierRegistry.register("drippy_loading_overlay", DrippyOverlayScreen.class.getName());
 
-			//Disable customization for all background config screens
-			ScreenCustomization.addScreenBlacklistRule(s -> s.startsWith("de.keksuccino.drippyloadingscreen.customization.backgrounds."));
-
             //Register custom placeholders
             Placeholders.registerAll();
 
 			//Register custom element types
 			Elements.registerAll();
+
+			//Register custom requirements
+			Requirements.registerAll();
 
 		}
 
