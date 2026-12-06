@@ -47,6 +47,7 @@ final class EarlyWindowGlState {
     private boolean cullFace;
     private boolean scissorTest;
     private boolean stencilTest;
+    private boolean colorLogicOp;
 
     /**
      * Saves the current state, and resets the state that would affect the early window's drawing but isn't set up by its renderer.
@@ -91,7 +92,10 @@ final class EarlyWindowGlState {
         this.cullFace = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         this.scissorTest = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         this.stencilTest = GL11.glIsEnabled(GL11.GL_STENCIL_TEST);
+        // Minecraft uses a color logic op for the selection of text fields
+        this.colorLogicOp = GL11.glIsEnabled(GL11.GL_COLOR_LOGIC_OP);
 
+        GL11.glDisable(GL11.GL_COLOR_LOGIC_OP);
         GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
         GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
         GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
@@ -129,6 +133,7 @@ final class EarlyWindowGlState {
         setEnabled(GL11.GL_CULL_FACE, this.cullFace);
         setEnabled(GL11.GL_SCISSOR_TEST, this.scissorTest);
         setEnabled(GL11.GL_STENCIL_TEST, this.stencilTest);
+        setEnabled(GL11.GL_COLOR_LOGIC_OP, this.colorLogicOp);
     }
 
     private static void setEnabled(int capability, boolean enabled) {
