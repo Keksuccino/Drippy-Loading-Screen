@@ -1,3 +1,79 @@
+
+CHANGELOG | DRIPPY LOADING SCREEN v3.2.0
+
+- Added new editing tools to the early loading screen editor
+  - Undo and redo with Ctrl + Z and Ctrl + Y or Ctrl + Shift + Z (Cmd on macOS), following the letters on your keyboard (QWERTZ, AZERTY, Dvorak and more)
+  - Move the selected element with the arrow keys (hold Shift for bigger steps)
+  - Elements snap to the window center and to other elements while you move them (hold Alt to move freely)
+  - "Reset Position and Size" and "Reset Position" in the right-click menu of elements
+  - "Reset Everything" in the right-click menu of the background, which can be undone
+- Added new settings to the early loading screen
+  - "Use Vanilla Size" for the logo and progress bar, which gives them the exact size they have in Minecraft's loading screen
+  - Text scale for the logger
+- Added the {phase}, {step}, {steps} and {eta} placeholders to the progress bar text of the early loading screen
+- Added CPU and memory usage indicators to the early loading screen (#100)
+  - Each indicator is a bar that fills up with the usage, plus a text below it
+  - Customizable bar background and fill images, size, position and frame color
+  - Low and high usage colors, with the fill blending between them
+  - Customizable text, text color and text scale, with placeholders for the usage in percent and the used and max memory in MB
+  - The early loading editor previews them with the real usage of the game
+  - Hidden by default, so existing early loading screens stay the same
+- Added new settings to the early loading screen
+  - Background color
+  - Frame and fill color of the progress bar
+  - Text below the progress bar, with a placeholder for the loading progress in percent, plus text color and scale
+  - Text color of the logger overlay
+- Added the "Is Game Startup Loading [Drippy]" requirement
+  - Met while the loading screen of the game start is open
+  - In "Opposite" mode it checks for resource reloads instead (F3 + T, changing resource packs, etc.), so layouts can be different for both
+- The early loading screen now also works on Forge 1.20.1, with the same early loading editor as on NeoForge
+  - Stays disabled when Forge's own early loading screen is disabled
+- The early loading progress bar now shows the real loading progress instead of an endless back-and-forth animation, learns from your last game starts how long loading takes and never goes backwards
+- The early loading screen now scales like Minecraft's own menus, in whole pixels using your GUI Scale and Force Unicode Font settings, so it looks as chunky as the rest of the game
+- The logo and progress bar of the early loading screen now look exactly like the ones of Minecraft's loading screen by default, so nothing jumps when Minecraft's loading screen takes over
+- Texts on the early loading screen now use Minecraft's own font
+- The early loading logger now keeps a history of the latest messages instead of showing only the newest two
+- The early loading logger now uses smaller text by default, so it stays below the progress bar
+- Images on the early loading screen now stay sharp when scaled, like in FancyMenu
+- Existing early loading screen layouts get converted to the new scaling automatically, so your customized elements stay where they were
+- The early loading screen editor preview now looks exactly like the real early loading screen
+- The early loading screen editor now saves an element once you let go of it, instead of on every mouse move
+- Improved the performance of the early loading screen
+  - Limited to 60 frames per second and drawn with far fewer draw calls
+  - Images load in the background
+  - Animated PNGs use much less memory
+  - Web images get cached for the next game start
+- The early loading module now supports NeoForge 26.3
+- The logger overlay is now its own element in the early loading editor, so it can be moved and hidden like other elements
+- Clicking the Drippy tab in the top-left of the title screen again now closes its menu
+- Fixed the early loading editor preview not always matching the real early loading screen, like the progress bar position with a hidden logo
+- Fixed progress bars starting at the progress of the previous loading screen (like on resource reloads) and shrinking back before filling up (#68)
+- Fixed the loading screen disappearing without fading out, before its progress bar was full, when Iris compiles shaders (#72)
+- Fixed the last frame of the loading screen only showing a red color with Iris on some GPUs on 1.21.1 and older (#72)
+- Fixed the game hard-crashing instead of showing the loading error screen when a mod is missing or mod loading fails while the early loading screen is enabled (#99)
+- Fixed the default Mojang logo not showing on the early loading screen in some Minecraft versions (#103)
+- Fixed the loading screen not filling the window when the GUI scale changes while it is visible, like with a forced GUI scale in a FancyMenu layout, on 1.21.11 and newer (#108)
+- Fixed images, progress bars, shapes and blur in loading screen layouts getting shifted and resized depending on the window size on 1.21.1 and older (#118, #130)
+- Fixed a crash on macOS when the NeoForge early loading screen opens on 1.21.1 and 1.21.11 (#126)
+- Fixed the NeoForge early loading window ignoring the window size set by the launcher and the earlyWindowMaximized option (#128)
+- Fixed FancyMenu layout elements covering the Drippy tab in the top-left of the title screen and taking its clicks (#129)
+- Fixed the tooltip of the Drippy tab covering its open menu
+- Fixed the early loading screen freezing while mods get set up after NeoForge hands it over to Minecraft
+
+%changelog:metadata:start%
+"version":"3.2.0";
+"update_title":"";
+"update_release_date_timestamp":"";
+"update_release_date_string_ddmmyyyy":"06-12-2026";
+"update_supported_mod_loaders":"fabric,forge,neoforge";
+"update_supported_minecraft_versions":"1.19.2,1.20.1,1.21.1,1.21.11,26.1.2,26.2,26.3";
+%changelog:metadata:end%
+%changelog:end%
+
+
+
+
+
 CHANGELOG | DRIPPY LOADING SCREEN v3.1.6
 
 - Ported the mod to Minecraft 26.3
