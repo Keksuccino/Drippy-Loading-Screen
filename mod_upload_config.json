@@ -5,6 +5,9 @@
       "changelog_url": "https://github.com/Keksuccino/Drippy-Loading-Screen/blob/main/changelog.txt",
       "curseforge_project_id": "511770",
       "dependencies": {
+        "earlywindow": [
+          "drippy-loading-screen"
+        ],
         "fabric": [
           "fabric-api",
           "konkrete",
@@ -22,6 +25,10 @@
       ],
       "modrinth_project_id": "v3CYg2V9",
       "project_targets": {
+        "earlywindow": {
+          "curseforge_project_id": "1390924",
+          "modrinth_project_id": "k3TlcLvL"
+        }
       },
       "supported_environments": [
         "client"
