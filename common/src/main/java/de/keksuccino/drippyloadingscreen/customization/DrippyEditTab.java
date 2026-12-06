@@ -7,6 +7,7 @@ import de.keksuccino.drippyloadingscreen.platform.Services;
 import de.keksuccino.fancymenu.customization.overlay.CustomizationOverlay;
 import de.keksuccino.fancymenu.customization.overlay.ScreenOverlays;
 import de.keksuccino.fancymenu.util.LocalizationUtils;
+import de.keksuccino.fancymenu.util.ScreenUtils;
 import de.keksuccino.fancymenu.util.cycle.CommonCycles;
 import de.keksuccino.fancymenu.util.rendering.ui.UIBase;
 import de.keksuccino.fancymenu.util.rendering.ui.contextmenu.v2.ContextMenu;
@@ -22,6 +23,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -56,8 +59,16 @@ public class DrippyEditTab extends ExtendedButton {
         // above the screen and its layout elements, but below the PiP windows, menu bar, context menus and tooltips of FancyMenu.
         long overlayId = ScreenOverlays.PLACEHOLDER_10;
         ScreenOverlayHandler.INSTANCE.addOverlayWithId(overlayId, new DrippyEditTab());
-        ScreenOverlayHandler.INSTANCE.setVisibilityControllerFor(overlayId, screen -> (screen instanceof TitleScreen) && CustomizationOverlay.isOverlayVisible(screen));
+        ScreenOverlayHandler.INSTANCE.setVisibilityControllerFor(overlayId, DrippyEditTab::isShownOn);
         ScreenOverlayHandler.INSTANCE.setInputConsumptionControllerFor(overlayId, screen -> !PiPWindowHandler.INSTANCE.isForceFocusWindowOpen());
+    }
+
+    /**
+     * While no screen is open, like in worlds, FancyMenu doesn't render its screen overlays, but still sends them input without asking their
+     * visibility controllers. So the input methods of the tab check this too, or the tab would take input there while it's hidden.
+     */
+    private static boolean isShownOn(@Nullable Screen screen) {
+        return (screen instanceof TitleScreen) && CustomizationOverlay.isOverlayVisible(screen);
     }
 
     @Override
@@ -85,6 +96,27 @@ public class DrippyEditTab extends ExtendedButton {
         if (this.isMenuOpen()) this.isHovered = true;
         super.extractBackground(graphics, partial);
         this.isHovered = hovered;
+    }
+
+    @Override
+    public boolean mouseClicked(@NotNull MouseButtonEvent event, boolean doubleClick) {
+        return isShownOn(ScreenUtils.getScreen()) && super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean keyPressed(@NotNull KeyEvent event) {
+        // Vanilla buttons react to Enter and Space without checking their focus, because screens only send keys to their focused widget.
+        // FancyMenu sends keys to all of its screen overlays before the screen gets them, so without the focus check, the tab would take
+        // these keys from the focused widget of the screen, and from the game in worlds.
+        return this.isFocused() && isShownOn(ScreenUtils.getScreen()) && super.keyPressed(event);
+    }
+
+    @Override
+    public boolean mouseDragged(@NotNull MouseButtonEvent event, double dragX, double dragY) {
+        // Vanilla widgets take every left-button drag, because screens only send drags to the widget the drag started on.
+        // FancyMenu sends the drags of a press that started on one of its screen overlays straight to that overlay, and all other drags
+        // to every overlay, so the tab has to ignore them, or the screen would never get them. The tab has no drag behavior anyway.
+        return false;
     }
 
     private void onPressTab() {
