@@ -183,7 +183,7 @@ class EarlyLoadingOptionsParserTest {
         assertEquals(EarlyLoadingOptions.MIN_INDICATOR_HEIGHT, cpu.height());
         assertEquals(EarlyLoadingOptions.MAX_TEXT_SCALE, cpu.textScale());
         assertEquals(EarlyLoadingOptions.MIN_BAR_WIDTH, options.bar().width());
-        assertEquals(EarlyLoadingOptions.MIN_BAR_HEIGHT, options.bar().height());
+        assertEquals(EarlyLoadingSettings.VANILLA_SIZE, options.bar().height(), "sizes of 0 or less mean the size of Minecraft's bar");
         assertEquals(EarlyLoadingOptions.MIN_TEXT_SCALE, options.bar().textScale());
     }
 

@@ -4,4 +4,9 @@ import de.keksuccino.drippyloadingscreen.platform.services.IPlatformCompatibilit
 
 public class FabricCompatibilityLayer implements IPlatformCompatibilityLayer {
 
+    @Override
+    public void finishEarlyLoadingScreen() {
+        // Fabric has no early loading screen
+    }
+
 }
