@@ -7,6 +7,8 @@ import de.keksuccino.drippyloadingscreen.Options;
 import de.keksuccino.drippyloadingscreen.earlyshared.indicator.UsageIndicatorType;
 import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingOptions;
 import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingOptionsParser;
+import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingSettings;
+import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingSettings.Setting;
 import de.keksuccino.drippyloadingscreen.earlyshared.options.WatermarkCorner;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingLayout;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingLayout.Placement;
@@ -16,8 +18,7 @@ import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingProgress
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingRenderer;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingRenderer.LoggerMessage;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingTextures;
-import de.keksuccino.drippyloadingscreen.earlyshared.sync.EarlyWindowReferenceSizeStore;
-import de.keksuccino.drippyloadingscreen.earlyshared.sync.EarlyWindowReferenceSizeStore.ReferenceSize;
+import de.keksuccino.drippyloadingscreen.earlyshared.startup.StartupStatus;
 import de.keksuccino.drippyloadingscreen.forge.EarlyLoadingEditorCanvas.EditorTexture;
 import de.keksuccino.fancymenu.FancyMenu;
 import de.keksuccino.fancymenu.util.file.type.FileMediaType;
@@ -35,21 +36,26 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
-import net.minecraftforge.fml.loading.FMLConfig;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Editor for the early loading screen. It shows a live preview of the early window, rendered by the same code as the real early window, and lets
- * the user move, resize and configure its elements.
+ * the user move, resize and configure its elements.<br>
+ * Moving, resizing and nudging an element only previews the new values until the gesture is done, and saves them once then, because every saved
+ * option rewrites the whole options file. Every change can get undone.
  */
 public class EarlyLoadingEditorScreen extends Screen {
 
@@ -59,44 +65,64 @@ public class EarlyLoadingEditorScreen extends Screen {
     private static final ResourceLocation MOJANG_LOGO_LOCATION = new ResourceLocation("minecraft", "textures/gui/title/mojangstudios.png");
     private static final ResourceSupplier<ITexture> MOJANG_LOGO_SUPPLIER = createBundledSupplier(MOJANG_LOGO_LOCATION);
 
-    private static final int DEFAULT_REFERENCE_WIDTH = 854;
-    private static final int DEFAULT_REFERENCE_HEIGHT = 480;
     private static final long PREVIEW_MESSAGE_INTERVAL_NANOS = 2_000_000_000L;
-    private static final int PREVIEW_MAX_MESSAGES = 12;
+    private static final int PREVIEW_MAX_MESSAGES = 6;
     private static final String[] PREVIEW_MESSAGES = {
-            "Initializing Drippy Early Window renderer...",
-            "Connecting to loading pipeline",
-            "Registering FancyMenu compatibility hooks",
-            "Preparing APNG decoder",
-            "Waiting for Minecraft bootstrap",
-            "Completing early window handoff"
+            "Loading language providers",
+            "Discovering mod files",
+            "Loading bootstrap resources",
+            "Launching minecraft",
+            "Loading mods"
     };
+    /** The loading phases the preview pretends to go through. */
+    private static final PreviewPhase[] PREVIEW_PHASES = {
+            new PreviewPhase("Discovering mods...", 0),
+            new PreviewPhase("Mod Construction", 42),
+            new PreviewPhase("Registry initialization", 0),
+            new PreviewPhase("Common setup", 42),
+            new PreviewPhase("Sided setup", 42),
+            new PreviewPhase("Complete loading of 42 mods", 42)
+    };
+    private static final float PREVIEW_LOADING_SECONDS = 8.0f;
+    private static final float PREVIEW_FINISHED_SECONDS = 1.5f;
     private static final int RESIZE_HANDLE_SIZE = 4;
-    private static final float MIN_RESIZE_SIZE = 8.0f;
-    private static final float ELEMENT_DRAG_CRUMPLE_ZONE = 5.0f;
+    private static final float MIN_RESIZE_SIZE = 4.0f;
+    private static final float ELEMENT_DRAG_CRUMPLE_ZONE = 3.0f;
+    /** How close an element edge or center has to get to a guide to snap to it, in GUI pixels. */
+    private static final float SNAP_DISTANCE = 4.0f;
+    private static final int LARGE_NUDGE = 10;
+    /** Nudged offsets get saved once no arrow key got pressed for this long. */
+    private static final long NUDGE_SAVE_DELAY_MILLIS = 600L;
+    private static final int MAX_UNDO_STEPS = 50;
     private static final float GRID_CONTRAST_THRESHOLD_CENTER = 1.04f;
     private static final float GRID_CONTRAST_THRESHOLD_NORMAL = 1.35f;
     private static final int PLACEHOLDER_FILL_COLOR = 0x40666666;
     private static final int PLACEHOLDER_OUTLINE_COLOR = 0x99FFFFFF;
     private static final int PLACEHOLDER_STRIPE_COLOR = 0x73FFFFFF;
+    private static final int SNAP_GUIDE_COLOR = 0xFF00E1FF;
 
     private final EarlyLoadingEditorMenus menus = new EarlyLoadingEditorMenus(this);
     private final EarlyLoadingRenderer<EditorTexture> renderer = new EarlyLoadingRenderer<>();
     private final EarlyLoadingTextures<EditorTexture> textures = new EarlyLoadingTextures<>();
-    private final EarlyLoadingProgress progress = new EarlyLoadingProgress();
     private final Map<String, ResourceSupplier<ITexture>> textureSuppliers = new HashMap<>();
+    private final Map<String, EditorTexture> loadedTextures = new HashMap<>();
     private final List<PreviewMessage> previewMessages = new ArrayList<>();
     private final List<LoggerMessage> loggerMessages = new ArrayList<>();
     private final List<ContextMenu> contextMenus = new ArrayList<>();
     private final EnumMap<SelectableElement, ContextMenu> elementContextMenus = new EnumMap<>(SelectableElement.class);
+    /** Values that only get previewed for now and get saved when the current gesture is done, by option key. */
+    private final Map<String, String> pendingValues = new LinkedHashMap<>();
+    private final Deque<Map<String, String>> undoSteps = new ArrayDeque<>();
+    private final Deque<Map<String, String>> redoSteps = new ArrayDeque<>();
+    private final List<SnapGuide> snapGuides = new ArrayList<>();
     private EarlyLoadingOptions options;
+    private EarlyLoadingProgress progress = new EarlyLoadingProgress();
     @Nullable
     private EarlyLoadingEditorMenus.ColorPreview colorPreview;
     @Nullable
     private EarlyLoadingEditorCanvas canvas;
     @Nullable
     private EarlyLoadingLayout layout;
-    private float guiFactor = 1.0f;
     @Nullable
     private ContextMenu backgroundContextMenu;
     @Nullable
@@ -107,14 +133,10 @@ public class EarlyLoadingEditorScreen extends Screen {
     private MoveSession activeMove;
     @Nullable
     private PendingMove pendingMove;
-    private boolean referenceSizeLoaded;
-    @Nullable
-    private ReferenceSize storedReferenceSize;
+    private long nudgeSaveAtMillis;
 
     private long lastFrameNanos;
-    private float simulationProgress;
-    private float simulationStateTimer;
-    private boolean simulationDeterminate = true;
+    private long previewStartNanos;
     private long lastPreviewMessageNanos;
 
     private GridPalette cachedGridPalette;
@@ -139,7 +161,9 @@ public class EarlyLoadingEditorScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        syncOptions();
+        if (this.nudgeSaveAtMillis > 0L && Util.getMillis() >= this.nudgeSaveAtMillis) {
+            savePendingValues();
+        }
     }
 
     @Override
@@ -150,33 +174,22 @@ public class EarlyLoadingEditorScreen extends Screen {
         // Other GUI rendering can leave blending disabled
         RenderSystem.enableBlend();
         long now = Util.getNanos();
-        float deltaSeconds = (this.lastFrameNanos == 0L) ? 0.0f : (now - this.lastFrameNanos) / 1_000_000_000f;
-        this.lastFrameNanos = now;
-        updateProgressSimulation(deltaSeconds);
+        StartupStatus status = updateProgressSimulation(now);
         updatePreviewMessages(now);
         updateTextures();
 
-        // The preview renders in window pixels, like the early window, and scales them down to GUI units
-        var window = this.minecraft.getWindow();
-        float canvasWidth = Math.max(1, window.getWidth());
-        float canvasHeight = Math.max(1, window.getHeight());
-        this.guiFactor = 1.0f / (float) Math.max(1.0D, window.getGuiScale());
-        Viewport viewport = new Viewport(canvasWidth, canvasHeight, (int) canvasWidth, (int) canvasHeight, resolveReferenceWidth(), resolveReferenceHeight());
+        int guiScale = Math.max(1, (int) Math.round(this.minecraft.getWindow().getGuiScale()));
+        Viewport viewport = new Viewport(this.width, this.height, guiScale);
         int backgroundColor = this.options.backgroundColor(this.minecraft.options.darkMojangStudiosBackground().get());
-        EarlyLoadingRenderer.Frame<EditorTexture> frame = new EarlyLoadingRenderer.Frame<>(this.options, viewport, this.textures, backgroundColor, this.progress, this.loggerMessages, true, now);
-
-        EarlyLoadingEditorCanvas editorCanvas = this.canvas;
-        editorCanvas.begin(graphics, this.guiFactor);
-        this.layout = this.renderer.render(editorCanvas, frame, () -> {
-            // The grid sits between the background and the elements, and draws in GUI units
-            editorCanvas.end();
-            renderEditorGrid(graphics, backgroundColor);
-            editorCanvas.begin(graphics, this.guiFactor);
-        });
-        editorCanvas.end();
+        EarlyLoadingRenderer.Frame<EditorTexture> frame = new EarlyLoadingRenderer.Frame<>(this.options, viewport, this.textures, backgroundColor, this.progress, status, this.loggerMessages, true, now);
+        this.canvas.setGraphics(graphics);
+        // The grid sits between the background and the elements
+        this.layout = this.renderer.render(this.canvas, frame, () -> renderEditorGrid(graphics, backgroundColor));
 
         renderPlaceholders(graphics);
+        renderSnapGuides(graphics);
         renderElementHoverIndicators(graphics, mouseX, mouseY);
+        renderGestureHint(graphics);
         updateCursorForResizeHandles(mouseX, mouseY);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
@@ -214,12 +227,12 @@ public class EarlyLoadingEditorScreen extends Screen {
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (button == 0) {
             if (this.activeResize != null) {
-                handleResizeDrag(mouseX, mouseY, Screen.hasShiftDown());
+                handleResizeDrag(mouseX, mouseY, Screen.hasShiftDown(), !Screen.hasAltDown());
                 return true;
             }
             ensureMoveSessionStarted(mouseX, mouseY);
             if (this.activeMove != null) {
-                handleMoveDrag(mouseX, mouseY);
+                handleMoveDrag(mouseX, mouseY, !Screen.hasAltDown());
                 return true;
             }
         }
@@ -232,37 +245,86 @@ public class EarlyLoadingEditorScreen extends Screen {
             this.activeResize = null;
             this.activeMove = null;
             this.pendingMove = null;
+            this.snapGuides.clear();
+            savePendingValues();
             return true;
         }
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (Screen.hasControlDown() && keyCode == GLFW.GLFW_KEY_Z) {
+            if (Screen.hasShiftDown()) {
+                redo();
+            } else {
+                undo();
+            }
+            return true;
+        }
+        if (Screen.hasControlDown() && keyCode == GLFW.GLFW_KEY_Y) {
+            redo();
+            return true;
+        }
+        if (this.selectedElement != null && this.activeMove == null && this.activeResize == null) {
+            int distance = Screen.hasShiftDown() ? LARGE_NUDGE : 1;
+            if (keyCode == GLFW.GLFW_KEY_LEFT) {
+                nudgeSelectedElement(-distance, 0);
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_RIGHT) {
+                nudgeSelectedElement(distance, 0);
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_UP) {
+                nudgeSelectedElement(0, -distance);
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_DOWN) {
+                nudgeSelectedElement(0, distance);
+                return true;
+            }
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
     public void removed() {
         super.removed();
+        savePendingValues();
         closeAllContextMenus();
         this.renderer.close();
         this.textureSuppliers.clear();
+        this.loadedTextures.clear();
     }
 
     // ---------------------------------------------------------------------------------------------------------------------------------------------
-    // Preview state
+    // Options, undo and redo
     // ---------------------------------------------------------------------------------------------------------------------------------------------
 
     /**
-     * Reads the options again, with the same parser the early window uses, so the preview shows what the early window will show.
+     * Reads the options again, with the same parser the early window uses, so the preview shows what the early window will show. Values of the
+     * current gesture and the color that is getting picked right now get previewed instead of their saved values.
      */
     private void syncOptions() {
-        Options drippyOptions = DrippyLoadingScreen.getOptions();
+        Map<String, String> overrides = new HashMap<>(this.pendingValues);
         EarlyLoadingEditorMenus.ColorPreview preview = this.colorPreview;
-        this.options = EarlyLoadingOptionsParser.parse(drippyOptions.getEarlyLoadingValues((preview != null) ? preview.key() : null, (preview != null) ? preview.hex() : null));
+        if (preview != null) {
+            overrides.put(preview.key(), preview.hex());
+        }
+        this.options = EarlyLoadingOptionsParser.parse(DrippyLoadingScreen.getOptions().getEarlyLoadingValues(overrides));
     }
 
     /**
-     * Runs the option change and updates the preview.
+     * Runs the option change as one undo step and updates the preview.
      */
     void applyOptionChange(@NotNull Runnable change) {
+        savePendingValues();
+        Map<String, String> before = savedValues();
         change.run();
+        if (!savedValues().equals(before)) {
+            pushUndoStep(before);
+        }
         syncOptions();
     }
 
@@ -283,25 +345,144 @@ public class EarlyLoadingEditorScreen extends Screen {
     }
 
     /**
-     * The preview has no actual loading progress, so it loops through a fake one: the bar fills up for a few seconds, then shows the
-     * animation of an unknown progress for a moment.
+     * The current layout of the preview, or {@code null} before the first frame.
      */
-    private void updateProgressSimulation(float deltaSeconds) {
-        this.simulationStateTimer += deltaSeconds;
-        if (this.simulationDeterminate && this.simulationStateTimer >= 8.0f) {
-            this.simulationDeterminate = false;
-            this.simulationStateTimer = 0.0f;
-        } else if (!this.simulationDeterminate && this.simulationStateTimer >= 3.0f) {
-            this.simulationDeterminate = true;
-            this.simulationStateTimer = 0.0f;
-            this.simulationProgress = 0.0f;
+    @Nullable
+    EarlyLoadingLayout layout() {
+        return this.layout;
+    }
+
+    private static Map<String, String> savedValues() {
+        return DrippyLoadingScreen.getOptions().getEarlyLoadingValues(null);
+    }
+
+    private void pushUndoStep(Map<String, String> values) {
+        this.undoSteps.push(values);
+        if (this.undoSteps.size() > MAX_UNDO_STEPS) {
+            this.undoSteps.removeLast();
         }
-        if (this.simulationDeterminate) {
-            this.simulationProgress = (this.simulationProgress + deltaSeconds * 0.18f) % 1.05f;
-            this.progress.update(Mth.clamp(this.simulationProgress, 0.0f, 1.0f), deltaSeconds);
-        } else {
-            this.progress.update(-1.0f, deltaSeconds);
+        this.redoSteps.clear();
+    }
+
+    boolean canUndo() {
+        return !this.undoSteps.isEmpty() || !this.pendingValues.isEmpty();
+    }
+
+    boolean canRedo() {
+        return !this.redoSteps.isEmpty();
+    }
+
+    void undo() {
+        savePendingValues();
+        if (this.undoSteps.isEmpty()) {
+            return;
         }
+        this.redoSteps.push(savedValues());
+        restoreValues(this.undoSteps.pop());
+    }
+
+    void redo() {
+        savePendingValues();
+        if (this.redoSteps.isEmpty()) {
+            return;
+        }
+        this.undoSteps.push(savedValues());
+        restoreValues(this.redoSteps.pop());
+    }
+
+    private void restoreValues(Map<String, String> values) {
+        Options drippyOptions = DrippyLoadingScreen.getOptions();
+        values.forEach(drippyOptions::setEarlyLoadingValue);
+        syncOptions();
+        // Some menu entries show the value they had when the menu got built
+        closeAllContextMenus();
+        rebuildContextMenus();
+    }
+
+    /**
+     * Resets all early loading options to their defaults, as one undo step.
+     */
+    void resetAllOptions() {
+        applyOptionChange(() -> {
+            Options drippyOptions = DrippyLoadingScreen.getOptions();
+            for (Setting<?> setting : EarlyLoadingSettings.all()) {
+                drippyOptions.setEarlyLoadingValue(setting.key(), String.valueOf(setting.defaultValue()));
+            }
+        });
+        closeAllContextMenus();
+        rebuildContextMenus();
+    }
+
+    /**
+     * Resets position and size of the element to their defaults, as one undo step.
+     */
+    void resetPlacement(@NotNull SelectableElement element) {
+        PlacementSettings settings = placementSettings(element);
+        applyOptionChange(() -> {
+            Options drippyOptions = DrippyLoadingScreen.getOptions();
+            for (Setting<Integer> setting : settings.all()) {
+                drippyOptions.setEarlyLoadingValue(setting.key(), String.valueOf(setting.defaultValue()));
+            }
+        });
+    }
+
+    /**
+     * Previews the value until the current gesture is done.
+     */
+    private void setPendingValue(Setting<Integer> setting, int value) {
+        this.pendingValues.put(setting.key(), Integer.toString(value));
+    }
+
+    /**
+     * Saves the values of the current gesture.
+     */
+    private void savePendingValues() {
+        this.nudgeSaveAtMillis = 0L;
+        if (this.pendingValues.isEmpty()) {
+            return;
+        }
+        Map<String, String> values = new LinkedHashMap<>(this.pendingValues);
+        this.pendingValues.clear();
+        Options drippyOptions = DrippyLoadingScreen.getOptions();
+        values.forEach(drippyOptions::setEarlyLoadingValue);
+        syncOptions();
+    }
+
+    /**
+     * Starts a gesture that previews its values until it's done: saves what is still pending and remembers the current values as undo step.
+     */
+    private void beginGesture() {
+        savePendingValues();
+        pushUndoStep(savedValues());
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------------------------------
+    // Preview state
+    // ---------------------------------------------------------------------------------------------------------------------------------------------
+
+    /**
+     * The preview has no actual loading progress, so it loops through a fake game start: the bar fills up while it goes through the usual
+     * loading phases, then stays full for a moment.
+     */
+    private StartupStatus updateProgressSimulation(long now) {
+        float deltaSeconds = (this.lastFrameNanos == 0L) ? 0.0f : (now - this.lastFrameNanos) / 1_000_000_000f;
+        this.lastFrameNanos = now;
+        if (this.previewStartNanos == 0L) {
+            this.previewStartNanos = now;
+        }
+        float seconds = (now - this.previewStartNanos) / 1_000_000_000f;
+        if (seconds >= PREVIEW_LOADING_SECONDS + PREVIEW_FINISHED_SECONDS) {
+            this.previewStartNanos = now;
+            this.progress = new EarlyLoadingProgress();
+            seconds = 0.0f;
+        }
+        float target = Math.min(1.0f, seconds / PREVIEW_LOADING_SECONDS);
+        this.progress.update(target, deltaSeconds);
+        float phasePosition = Math.min(PREVIEW_PHASES.length - 0.0001f, target * PREVIEW_PHASES.length);
+        PreviewPhase phase = PREVIEW_PHASES[(int) phasePosition];
+        int step = (phase.steps() > 0) ? Math.round((phasePosition - (int) phasePosition) * phase.steps()) : -1;
+        int eta = (int) Math.ceil((1.0f - target) * PREVIEW_LOADING_SECONDS);
+        return new StartupStatus(target, phase.name(), step, (phase.steps() > 0) ? phase.steps() : -1, eta);
     }
 
     /**
@@ -331,7 +512,7 @@ public class EarlyLoadingEditorScreen extends Screen {
         if (logo != null) {
             this.textures.setLogo(logo, false);
         } else {
-            this.textures.setLogo(fetchTexture(MOJANG_LOGO_SUPPLIER), true);
+            this.textures.setLogo(fetchTexture(MOJANG_LOGO_LOCATION.toString(), MOJANG_LOGO_SUPPLIER), true);
         }
         this.textures.setBarBackground(fetchTexture(current.bar().backgroundTexturePath()));
         this.textures.setBarProgress(fetchTexture(current.bar().progressTexturePath()));
@@ -353,11 +534,18 @@ public class EarlyLoadingEditorScreen extends Screen {
         if (path == null) {
             return null;
         }
-        return fetchTexture(this.textureSuppliers.computeIfAbsent(path, EarlyLoadingEditorMenus::createRawImageSupplier));
+        return fetchTexture(path, this.textureSuppliers.computeIfAbsent(path, EarlyLoadingEditorMenus::createRawImageSupplier));
     }
 
+    /**
+     * Textures stay cached once they are loaded, so the preview doesn't look them up again every frame.
+     */
     @Nullable
-    private static EditorTexture fetchTexture(@NotNull ResourceSupplier<ITexture> supplier) {
+    private EditorTexture fetchTexture(@NotNull String key, @NotNull ResourceSupplier<ITexture> supplier) {
+        EditorTexture loaded = this.loadedTextures.get(key);
+        if (loaded != null) {
+            return loaded;
+        }
         ITexture texture = supplier.get();
         if (texture == null || !texture.isReady()) {
             return null;
@@ -366,43 +554,9 @@ public class EarlyLoadingEditorScreen extends Screen {
         if (location == null) {
             return null;
         }
-        return new EditorTexture(location, Math.max(1, texture.getWidth()), Math.max(1, texture.getHeight()));
-    }
-
-    private float resolveReferenceWidth() {
-        if (this.options.windowWidthOverride() > 0) {
-            return this.options.windowWidthOverride();
-        }
-        ReferenceSize stored = getStoredReferenceSize();
-        if (stored != null) {
-            return stored.width();
-        }
-        int configured = FMLConfig.getIntConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_WIDTH);
-        return (configured > 0) ? configured : DEFAULT_REFERENCE_WIDTH;
-    }
-
-    private float resolveReferenceHeight() {
-        if (this.options.windowHeightOverride() > 0) {
-            return this.options.windowHeightOverride();
-        }
-        ReferenceSize stored = getStoredReferenceSize();
-        if (stored != null) {
-            return stored.height();
-        }
-        int configured = FMLConfig.getIntConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_HEIGHT);
-        return (configured > 0) ? configured : DEFAULT_REFERENCE_HEIGHT;
-    }
-
-    /**
-     * The window size the early window used the last time it opened, so the preview scales its elements the same way.
-     */
-    @Nullable
-    private ReferenceSize getStoredReferenceSize() {
-        if (!this.referenceSizeLoaded) {
-            this.referenceSizeLoaded = true;
-            this.storedReferenceSize = EarlyWindowReferenceSizeStore.load(DrippyLoadingScreen.MOD_DIR.toPath()).orElse(null);
-        }
-        return this.storedReferenceSize;
+        loaded = new EditorTexture(location, Math.max(1, texture.getWidth()), Math.max(1, texture.getHeight()));
+        this.loadedTextures.put(key, loaded);
+        return loaded;
     }
 
     // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -527,7 +681,7 @@ public class EarlyLoadingEditorScreen extends Screen {
         for (SelectableElement element : SelectableElement.values()) {
             Rect rect = getElementRect(element);
             if (rect != null && needsPlaceholder(element)) {
-                drawPlaceholderOverlay(graphics, toGui(rect));
+                drawPlaceholderOverlay(graphics, rect);
             }
         }
     }
@@ -554,11 +708,11 @@ public class EarlyLoadingEditorScreen extends Screen {
         drawOutline(graphics, left, top, right, bottom, PLACEHOLDER_OUTLINE_COLOR);
         graphics.enableScissor(left, top, right, bottom);
         graphics.pose().pushPose();
-        graphics.pose().translate(rect.x() + rect.width() / 2.0f, rect.y() + rect.height() / 2.0f, 0.0f);
+        graphics.pose().translate(rect.centerX(), rect.centerY(), 0.0f);
         graphics.pose().mulPose(Axis.ZP.rotationDegrees(-45.0f));
         float span = (float) Math.hypot(rect.width(), rect.height()) + 20.0f;
-        float stripeSpacing = 20.0f;
-        float stripeThickness = 6.0f;
+        float stripeSpacing = 10.0f;
+        float stripeThickness = 3.0f;
         for (float offset = -span; offset <= span; offset += stripeSpacing) {
             graphics.fill(Math.round(offset - stripeThickness / 2.0f), Math.round(-span), Math.round(offset + stripeThickness / 2.0f), Math.round(span), PLACEHOLDER_STRIPE_COLOR);
         }
@@ -571,6 +725,17 @@ public class EarlyLoadingEditorScreen extends Screen {
         graphics.fill(left, bottom - 1, right, bottom, color);
         graphics.fill(left, top, left + 1, bottom, color);
         graphics.fill(right - 1, top, right, bottom, color);
+    }
+
+    private void renderSnapGuides(GuiGraphics graphics) {
+        for (SnapGuide guide : this.snapGuides) {
+            int position = Math.round(guide.position());
+            if (guide.vertical()) {
+                graphics.fill(position, 0, position + 1, this.height, SNAP_GUIDE_COLOR);
+            } else {
+                graphics.fill(0, position, this.width, position + 1, SNAP_GUIDE_COLOR);
+            }
+        }
     }
 
     private void renderElementHoverIndicators(GuiGraphics graphics, double mouseX, double mouseY) {
@@ -587,13 +752,40 @@ public class EarlyLoadingEditorScreen extends Screen {
             if (!selected && !menuOpen && !isElementHovered(element, mouseX, mouseY)) {
                 continue;
             }
-            Rect guiRect = toGui(rect);
             int color = selected ? selectedColor : hoverColor;
-            drawEditorHoverBorder(graphics, guiRect, color);
+            drawEditorHoverBorder(graphics, rect, color);
             if (selected && element.isResizable()) {
-                drawResizeHandles(graphics, guiRect, color);
+                drawResizeHandles(graphics, rect, color);
             }
         }
+    }
+
+    /**
+     * Tells what the modifier keys do while an element gets moved or resized.
+     */
+    private void renderGestureHint(GuiGraphics graphics) {
+        Component hint;
+        if (this.activeResize != null) {
+            hint = Component.translatable("drippyloadingscreen.early_loading.editor.resize_hint");
+        } else if (this.activeMove != null) {
+            hint = Component.translatable("drippyloadingscreen.early_loading.editor.move_hint");
+        } else {
+            return;
+        }
+        int hintWidth = this.font.width(hint);
+        drawStringWithBackdrop(graphics, hint, (this.width - hintWidth) / 2, this.height - this.font.lineHeight - 6, hintWidth, 0xFFFFFFFF);
+    }
+
+    /**
+     * The GUI of this Minecraft version has no text with backdrop yet, so this draws it like the one of later versions: on the background color of
+     * the chat, which the player can change in the accessibility settings.
+     */
+    private void drawStringWithBackdrop(GuiGraphics graphics, Component text, int x, int y, int width, int color) {
+        int backgroundColor = this.minecraft.options.getBackgroundColor(0.0F);
+        if (backgroundColor != 0) {
+            graphics.fill(x - 2, y - 2, x + width + 2, y + this.font.lineHeight + 2, FastColor.ARGB32.multiply(backgroundColor, color));
+        }
+        graphics.drawString(this.font, text, x, y, color, true);
     }
 
     private static void drawEditorHoverBorder(GuiGraphics graphics, Rect rect, int color) {
@@ -624,7 +816,7 @@ public class EarlyLoadingEditorScreen extends Screen {
             return;
         }
         Rect rect = getElementRect(this.selectedElement);
-        ResizeHandle handle = (rect != null) ? detectHandle(toGui(rect), mouseX, mouseY) : null;
+        ResizeHandle handle = (rect != null) ? detectHandle(rect, mouseX, mouseY) : null;
         if (handle != null) {
             CursorHandler.setClientTickCursor(handle.cursor());
         }
@@ -635,7 +827,7 @@ public class EarlyLoadingEditorScreen extends Screen {
     // ---------------------------------------------------------------------------------------------------------------------------------------------
 
     /**
-     * Where the element is in the preview, in window pixels, or {@code null} if it isn't in the preview right now.
+     * Where the element is in the preview, in GUI pixels, or {@code null} if it isn't in the preview right now.
      */
     @Nullable
     private Rect getElementRect(SelectableElement element) {
@@ -667,11 +859,9 @@ public class EarlyLoadingEditorScreen extends Screen {
     }
 
     private boolean isElementHovered(SelectableElement element, double mouseX, double mouseY) {
-        double canvasX = mouseX / this.guiFactor;
-        double canvasY = mouseY / this.guiFactor;
         Rect rect = getElementRect(element);
         Rect textRect = getElementTextRect(element);
-        return (rect != null && rect.contains(canvasX, canvasY)) || (textRect != null && textRect.contains(canvasX, canvasY));
+        return (rect != null && rect.contains(mouseX, mouseY)) || (textRect != null && textRect.contains(mouseX, mouseY));
     }
 
     @Nullable
@@ -688,10 +878,12 @@ public class EarlyLoadingEditorScreen extends Screen {
         if (this.selectedElement == element) {
             return;
         }
+        savePendingValues();
         this.selectedElement = element;
         this.activeResize = null;
         this.activeMove = null;
         this.pendingMove = null;
+        this.snapGuides.clear();
     }
 
     private boolean tryBeginResize(double mouseX, double mouseY) {
@@ -702,12 +894,13 @@ public class EarlyLoadingEditorScreen extends Screen {
         if (rect == null) {
             return false;
         }
-        ResizeHandle handle = detectHandle(toGui(rect), mouseX, mouseY);
+        ResizeHandle handle = detectHandle(rect, mouseX, mouseY);
         if (handle == null) {
             return false;
         }
         this.activeMove = null;
         this.pendingMove = null;
+        beginGesture();
         this.activeResize = new ResizeSession(this.selectedElement, handle, rect);
         closeAllContextMenus();
         return true;
@@ -721,9 +914,9 @@ public class EarlyLoadingEditorScreen extends Screen {
         if (rect == null) {
             return;
         }
-        float canvasX = (float) (mouseX / this.guiFactor);
-        float canvasY = (float) (mouseY / this.guiFactor);
-        this.pendingMove = new PendingMove(element, canvasX, canvasY, canvasX - rect.x(), canvasY - rect.y(), rect.width(), rect.height());
+        float x = (float) mouseX;
+        float y = (float) mouseY;
+        this.pendingMove = new PendingMove(element, x, y, x - rect.x(), y - rect.y(), rect.width(), rect.height());
     }
 
     /**
@@ -734,55 +927,63 @@ public class EarlyLoadingEditorScreen extends Screen {
         if (pending == null) {
             return;
         }
-        float canvasX = (float) (mouseX / this.guiFactor);
-        float canvasY = (float) (mouseY / this.guiFactor);
-        if (Math.abs(canvasX - pending.initialMouseX()) < ELEMENT_DRAG_CRUMPLE_ZONE && Math.abs(canvasY - pending.initialMouseY()) < ELEMENT_DRAG_CRUMPLE_ZONE) {
+        if (Math.abs((float) mouseX - pending.initialMouseX()) < ELEMENT_DRAG_CRUMPLE_ZONE && Math.abs((float) mouseY - pending.initialMouseY()) < ELEMENT_DRAG_CRUMPLE_ZONE) {
             return;
         }
+        beginGesture();
         this.activeMove = new MoveSession(pending.element(), pending.grabOffsetX(), pending.grabOffsetY(), pending.width(), pending.height());
         this.pendingMove = null;
     }
 
     @Nullable
-    private static ResizeHandle detectHandle(Rect guiRect, double mouseX, double mouseY) {
+    private static ResizeHandle detectHandle(Rect rect, double mouseX, double mouseY) {
         int half = RESIZE_HANDLE_SIZE / 2;
         for (ResizeHandle handle : ResizeHandle.values()) {
-            if (Math.abs(mouseX - handle.x(guiRect)) <= half && Math.abs(mouseY - handle.y(guiRect)) <= half) {
+            if (Math.abs(mouseX - handle.x(rect)) <= half && Math.abs(mouseY - handle.y(rect)) <= half) {
                 return handle;
             }
         }
         return null;
     }
 
-    private void handleResizeDrag(double mouseX, double mouseY, boolean keepAspectRatio) {
+    private void handleResizeDrag(double mouseX, double mouseY, boolean keepAspectRatio, boolean snap) {
         ResizeSession session = this.activeResize;
         if (session == null || this.layout == null) {
             return;
         }
-        float canvasX = Mth.clamp((float) (mouseX / this.guiFactor), 0.0f, this.layout.width());
-        float canvasY = Mth.clamp((float) (mouseY / this.guiFactor), 0.0f, this.layout.height());
+        this.snapGuides.clear();
+        float x = Mth.clamp((float) mouseX, 0.0f, this.layout.width());
+        float y = Mth.clamp((float) mouseY, 0.0f, this.layout.height());
+        if (snap && !keepAspectRatio) {
+            if (session.handle().adjustsLeft() || session.handle().adjustsRight()) {
+                x = snapToGuide(x, verticalGuides(session.element()), true);
+            }
+            if (session.handle().adjustsTop() || session.handle().adjustsBottom()) {
+                y = snapToGuide(y, horizontalGuides(session.element()), false);
+            }
+        }
         Rect initial = session.initial();
         float left = initial.x();
         float top = initial.y();
         float right = initial.right();
         float bottom = initial.bottom();
         if (session.handle().adjustsLeft()) {
-            left = Math.min(canvasX, initial.right() - MIN_RESIZE_SIZE);
+            left = Math.min(x, initial.right() - MIN_RESIZE_SIZE);
         }
         if (session.handle().adjustsRight()) {
-            right = Math.max(canvasX, left + MIN_RESIZE_SIZE);
+            right = Math.max(x, left + MIN_RESIZE_SIZE);
         }
         if (session.handle().adjustsTop()) {
-            top = Math.min(canvasY, initial.bottom() - MIN_RESIZE_SIZE);
+            top = Math.min(y, initial.bottom() - MIN_RESIZE_SIZE);
         }
         if (session.handle().adjustsBottom()) {
-            bottom = Math.max(canvasY, top + MIN_RESIZE_SIZE);
+            bottom = Math.max(y, top + MIN_RESIZE_SIZE);
         }
         Rect resized = new Rect(left, top, right - left, bottom - top);
         if (keepAspectRatio) {
             resized = lockAspectRatio(resized, session);
         }
-        applyElementRect(session.element(), resized);
+        applyElementRect(session.element(), resized, true);
     }
 
     /**
@@ -813,64 +1014,158 @@ public class EarlyLoadingEditorScreen extends Screen {
         return new Rect(x, y, width, height);
     }
 
-    private void handleMoveDrag(double mouseX, double mouseY) {
+    private void handleMoveDrag(double mouseX, double mouseY, boolean snap) {
         MoveSession session = this.activeMove;
         if (session == null || this.layout == null) {
             return;
         }
-        float left = Mth.clamp((float) (mouseX / this.guiFactor) - session.grabOffsetX(), 0.0f, Math.max(0.0f, this.layout.width() - session.width()));
-        float top = Mth.clamp((float) (mouseY / this.guiFactor) - session.grabOffsetY(), 0.0f, Math.max(0.0f, this.layout.height() - session.height()));
-        applyElementRect(session.element(), new Rect(left, top, session.width(), session.height()));
+        this.snapGuides.clear();
+        float left = Mth.clamp((float) mouseX - session.grabOffsetX(), 0.0f, Math.max(0.0f, this.layout.width() - session.width()));
+        float top = Mth.clamp((float) mouseY - session.grabOffsetY(), 0.0f, Math.max(0.0f, this.layout.height() - session.height()));
+        if (snap) {
+            left += snapOffset(new float[]{left, left + centerOffset(session.width()), left + session.width()}, verticalGuides(session.element()), true);
+            top += snapOffset(new float[]{top, top + centerOffset(session.height()), top + session.height()}, horizontalGuides(session.element()), false);
+        }
+        applyElementRect(session.element(), new Rect(left, top, session.width(), session.height()), false);
     }
 
     /**
-     * Saves the options that put the element at the given spot of the preview.
+     * The X positions elements snap to: the window edges and center, and the edges and centers of all other elements.
      */
-    private void applyElementRect(SelectableElement element, Rect rect) {
+    private List<Float> verticalGuides(SelectableElement movingElement) {
+        List<Float> guides = new ArrayList<>(List.of(0.0f, centerOffset(this.width), (float) this.width));
+        for (SelectableElement element : SelectableElement.values()) {
+            Rect rect = (element != movingElement) ? getElementRect(element) : null;
+            if (rect != null) {
+                guides.add(rect.x());
+                guides.add(rect.x() + centerOffset(rect.width()));
+                guides.add(rect.right());
+            }
+        }
+        return guides;
+    }
+
+    /**
+     * The Y positions elements snap to: the window edges and center, and the edges and centers of all other elements.
+     */
+    private List<Float> horizontalGuides(SelectableElement movingElement) {
+        List<Float> guides = new ArrayList<>(List.of(0.0f, centerOffset(this.height), (float) this.height));
+        for (SelectableElement element : SelectableElement.values()) {
+            Rect rect = (element != movingElement) ? getElementRect(element) : null;
+            if (rect != null) {
+                guides.add(rect.y());
+                guides.add(rect.y() + centerOffset(rect.height()));
+                guides.add(rect.bottom());
+            }
+        }
+        return guides;
+    }
+
+    /**
+     * The distance from an edge to the center of a side of the given length, in whole pixels like the layout centers elements, so centers line up exactly.
+     */
+    private static float centerOffset(float length) {
+        return (float) (Math.round(length) / 2);
+    }
+
+    /**
+     * How far the element has to move so the edge or center that is closest to a guide lies on it, or 0 if none is close enough.
+     */
+    private float snapOffset(float[] edges, List<Float> guides, boolean vertical) {
+        float bestOffset = 0.0f;
+        float bestGuide = Float.NaN;
+        for (float edge : edges) {
+            for (float guide : guides) {
+                float offset = guide - edge;
+                if (Math.abs(offset) <= SNAP_DISTANCE && (Float.isNaN(bestGuide) || Math.abs(offset) < Math.abs(bestOffset))) {
+                    bestOffset = offset;
+                    bestGuide = guide;
+                }
+            }
+        }
+        if (!Float.isNaN(bestGuide)) {
+            this.snapGuides.add(new SnapGuide(vertical, bestGuide));
+        }
+        return bestOffset;
+    }
+
+    private float snapToGuide(float value, List<Float> guides, boolean vertical) {
+        return value + snapOffset(new float[]{value}, guides, vertical);
+    }
+
+    /**
+     * Moves the selected element by the given GUI pixels. Nudges get saved once the arrow keys rest for a moment.
+     */
+    private void nudgeSelectedElement(int deltaX, int deltaY) {
+        SelectableElement element = this.selectedElement;
+        if (element == null) {
+            return;
+        }
+        if (this.nudgeSaveAtMillis == 0L) {
+            beginGesture();
+        }
+        PlacementSettings settings = placementSettings(element);
+        int[] offsets = currentOffsets(element);
+        setPendingValue(settings.offsetX(), offsets[0] + deltaX);
+        setPendingValue(settings.offsetY(), offsets[1] + deltaY);
+        syncOptions();
+        this.nudgeSaveAtMillis = Util.getMillis() + NUDGE_SAVE_DELAY_MILLIS;
+    }
+
+    private int[] currentOffsets(SelectableElement element) {
+        return switch (element) {
+            case LOGO -> new int[]{this.options.logo().offsetX(), this.options.logo().offsetY()};
+            case PROGRESS_BAR -> new int[]{this.options.bar().offsetX(), this.options.bar().offsetY()};
+            case LOGGER -> new int[]{this.options.logger().offsetX(), this.options.logger().offsetY()};
+            case CPU_INDICATOR, MEMORY_INDICATOR -> {
+                EarlyLoadingOptions.UsageIndicatorOptions indicator = this.options.usageIndicator(element.usageIndicator());
+                yield new int[]{indicator.offsetX(), indicator.offsetY()};
+            }
+            case WATERMARK_TOP_LEFT, WATERMARK_TOP_RIGHT, WATERMARK_BOTTOM_LEFT, WATERMARK_BOTTOM_RIGHT -> {
+                EarlyLoadingOptions.ImageOptions watermark = this.options.watermark(element.watermarkCorner());
+                yield new int[]{watermark.offsetX(), watermark.offsetY()};
+            }
+        };
+    }
+
+    /**
+     * Previews the options that put the element at the given spot of the preview.
+     *
+     * @param resized If the size changed too. Moving an element keeps its size options, so an automatic size stays automatic.
+     */
+    private void applyElementRect(SelectableElement element, Rect rect, boolean resized) {
         EarlyLoadingLayout currentLayout = this.layout;
         if (currentLayout == null) {
             return;
         }
-        Options options = DrippyLoadingScreen.getOptions();
-        switch (element) {
-            case LOGO -> {
-                Options.EarlyImageOptions logo = options.earlyLoadingLogo;
-                applyPlacement(currentLayout.logoPlacement(rect), logo.width(), logo.height(), logo.offsetX(), logo.offsetY());
-            }
-            case PROGRESS_BAR -> {
-                Options.EarlyBarOptions bar = options.earlyLoadingBar;
-                applyPlacement(currentLayout.barPlacement(rect), bar.width(), bar.height(), bar.offsetX(), bar.offsetY());
-            }
-            case LOGGER -> {
-                Options.EarlyLoggerOptions logger = options.earlyLoadingLogger;
-                applyPlacement(currentLayout.loggerPlacement(rect), null, null, logger.offsetX(), logger.offsetY());
-            }
-            case CPU_INDICATOR, MEMORY_INDICATOR -> {
-                Options.EarlyUsageIndicatorOptions indicator = options.earlyLoadingUsageIndicator(element.usageIndicator());
-                applyPlacement(currentLayout.usageIndicatorPlacement(rect), indicator.width(), indicator.height(), indicator.offsetX(), indicator.offsetY());
-            }
-            case WATERMARK_TOP_LEFT, WATERMARK_TOP_RIGHT, WATERMARK_BOTTOM_LEFT, WATERMARK_BOTTOM_RIGHT -> {
-                Options.EarlyImageOptions watermark = options.earlyLoadingWatermark(element.watermarkCorner());
-                applyPlacement(currentLayout.watermarkPlacement(element.watermarkCorner(), rect), watermark.width(), watermark.height(), watermark.offsetX(), watermark.offsetY());
-            }
+        Placement placement = switch (element) {
+            case LOGO -> currentLayout.logoPlacement(rect);
+            case PROGRESS_BAR -> currentLayout.barPlacement(rect);
+            case LOGGER -> currentLayout.loggerPlacement(rect);
+            case CPU_INDICATOR, MEMORY_INDICATOR -> currentLayout.usageIndicatorPlacement(rect);
+            case WATERMARK_TOP_LEFT, WATERMARK_TOP_RIGHT, WATERMARK_BOTTOM_LEFT, WATERMARK_BOTTOM_RIGHT -> currentLayout.watermarkPlacement(element.watermarkCorner(), rect);
+        };
+        PlacementSettings settings = placementSettings(element);
+        if (resized && settings.width() != null && settings.height() != null) {
+            setPendingValue(settings.width(), placement.width());
+            setPendingValue(settings.height(), placement.height());
         }
+        setPendingValue(settings.offsetX(), placement.offsetX());
+        setPendingValue(settings.offsetY(), placement.offsetY());
+        syncOptions();
     }
 
-    private void applyPlacement(Placement placement, @Nullable Options.Option<Integer> width, @Nullable Options.Option<Integer> height, Options.Option<Integer> offsetX, Options.Option<Integer> offsetY) {
-        applyOptionChange(() -> {
-            if (width != null) {
-                width.setValue(placement.width());
+    private static PlacementSettings placementSettings(SelectableElement element) {
+        return switch (element) {
+            case LOGO -> PlacementSettings.of(EarlyLoadingSettings.LOGO);
+            case PROGRESS_BAR -> new PlacementSettings(EarlyLoadingSettings.BAR.width(), EarlyLoadingSettings.BAR.height(), EarlyLoadingSettings.BAR.offsetX(), EarlyLoadingSettings.BAR.offsetY());
+            case LOGGER -> new PlacementSettings(null, null, EarlyLoadingSettings.LOGGER.offsetX(), EarlyLoadingSettings.LOGGER.offsetY());
+            case CPU_INDICATOR, MEMORY_INDICATOR -> {
+                EarlyLoadingSettings.UsageIndicatorSettings indicator = EarlyLoadingSettings.usageIndicator(element.usageIndicator());
+                yield new PlacementSettings(indicator.width(), indicator.height(), indicator.offsetX(), indicator.offsetY());
             }
-            if (height != null) {
-                height.setValue(placement.height());
-            }
-            offsetX.setValue(placement.offsetX());
-            offsetY.setValue(placement.offsetY());
-        });
-    }
-
-    private Rect toGui(Rect canvasRect) {
-        return new Rect(canvasRect.x() * this.guiFactor, canvasRect.y() * this.guiFactor, canvasRect.width() * this.guiFactor, canvasRect.height() * this.guiFactor);
+            case WATERMARK_TOP_LEFT, WATERMARK_TOP_RIGHT, WATERMARK_BOTTOM_LEFT, WATERMARK_BOTTOM_RIGHT -> PlacementSettings.of(EarlyLoadingSettings.watermark(element.watermarkCorner()));
+        };
     }
 
     // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -889,9 +1184,9 @@ public class EarlyLoadingEditorScreen extends Screen {
         this.elementContextMenus.put(SelectableElement.LOGGER, registerContextMenu(this.menus.createLoggerContextMenu()));
         for (SelectableElement element : SelectableElement.values()) {
             if (element.watermarkCorner() != null) {
-                this.elementContextMenus.put(element, registerContextMenu(this.menus.createWatermarkContextMenu(element.watermarkCorner())));
+                this.elementContextMenus.put(element, registerContextMenu(this.menus.createWatermarkContextMenu(element, element.watermarkCorner())));
             } else if (element.usageIndicator() != null) {
-                this.elementContextMenus.put(element, registerContextMenu(this.menus.createUsageIndicatorContextMenu(element.usageIndicator())));
+                this.elementContextMenus.put(element, registerContextMenu(this.menus.createUsageIndicatorContextMenu(element, element.usageIndicator())));
             }
         }
     }
@@ -945,7 +1240,7 @@ public class EarlyLoadingEditorScreen extends Screen {
     /**
      * The elements of the early loading screen that can get selected in the editor.
      */
-    private enum SelectableElement {
+    enum SelectableElement {
 
         LOGO(null, null, true),
         PROGRESS_BAR(null, null, true),
@@ -1027,11 +1322,11 @@ public class EarlyLoadingEditorScreen extends Screen {
         }
 
         private float x(Rect rect) {
-            return this.adjustsLeft ? rect.x() : (this.adjustsRight ? rect.right() : rect.x() + rect.width() / 2.0f);
+            return this.adjustsLeft ? rect.x() : (this.adjustsRight ? rect.right() : rect.centerX());
         }
 
         private float y(Rect rect) {
-            return this.adjustsTop ? rect.y() : (this.adjustsBottom ? rect.bottom() : rect.y() + rect.height() / 2.0f);
+            return this.adjustsTop ? rect.y() : (this.adjustsBottom ? rect.bottom() : rect.centerY());
         }
 
         private long cursor() {
@@ -1045,6 +1340,34 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     }
 
+    /**
+     * The options that place an element. Width and height are {@code null} for elements without size.
+     */
+    private record PlacementSettings(@Nullable Setting<Integer> width, @Nullable Setting<Integer> height, Setting<Integer> offsetX, Setting<Integer> offsetY) {
+
+        private static PlacementSettings of(EarlyLoadingSettings.ImageSettings image) {
+            return new PlacementSettings(image.width(), image.height(), image.offsetX(), image.offsetY());
+        }
+
+        private List<Setting<Integer>> all() {
+            List<Setting<Integer>> settings = new ArrayList<>(4);
+            if (this.width != null) {
+                settings.add(this.width);
+            }
+            if (this.height != null) {
+                settings.add(this.height);
+            }
+            settings.add(this.offsetX);
+            settings.add(this.offsetY);
+            return settings;
+        }
+
+    }
+
+    private record PreviewPhase(String name, int steps) {}
+
+    private record SnapGuide(boolean vertical, float position) {}
+
     private record GridPalette(int centerColor, int normalColor) {}
 
     private record ResizeSession(SelectableElement element, ResizeHandle handle, Rect initial) {}
@@ -1054,6 +1377,5 @@ public class EarlyLoadingEditorScreen extends Screen {
     private record PendingMove(SelectableElement element, float initialMouseX, float initialMouseY, float grabOffsetX, float grabOffsetY, float width, float height) {}
 
     private record PreviewMessage(String text, long createdAtNanos) {}
-
 
 }

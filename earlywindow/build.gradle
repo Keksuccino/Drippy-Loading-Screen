@@ -52,6 +52,7 @@ dependencies {
     forgeProvidedLibraries "org.lwjgl:lwjgl-opengl:${lwjglVersion}"
     forgeProvidedLibraries "org.lwjgl:lwjgl-stb:${lwjglVersion}"
     forgeProvidedLibraries "org.lwjgl:lwjgl-tinyfd:${lwjglVersion}"
+    compileOnly "org.jetbrains:annotations:24.1.0"
     implementation "com.github.Keksuccino:japng:0.5.3"
     implementation project(":earlyshared")
 

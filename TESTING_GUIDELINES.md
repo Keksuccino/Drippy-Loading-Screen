@@ -73,7 +73,9 @@ DRIPPY_TEST_EARLY_WINDOW=true JAVA_HOME=$(/usr/libexec/java_home -v 21) sh offsc
 - To see what the early window renders, set `DRIPPY_TEST_EARLY_WINDOW_CAPTURE_DIR` to an absolute directory path. The hidden window has
   no usable default framebuffer on every platform, so in off-screen mode `EarlyWindowFrameCapture` (next to `EarlyWindowOffscreenMode`)
   renders a frame into its own framebuffer every 2 seconds and saves it as `early_window_<number>.png` in that directory, up to 30 frames
-  per launch. The game log contains `[DRIPPY LOADING SCREEN] Captured early window frame: <file>` for every capture.
+  per launch. `DRIPPY_TEST_EARLY_WINDOW_CAPTURE_INTERVAL_MS` changes the interval, for example to see the short loading phases.
+  Frames the early window draws on Minecraft's thread after the handoff get captured too. The game log contains
+  `[DRIPPY LOADING SCREEN] Captured early window frame: <file>` for every capture.
 - The early window reads Drippy's options before Drippy itself runs, so options for the early window of a test run have to be in
   `<game directory>/config/drippyloadingscreen/options.txt` before the launch.
 

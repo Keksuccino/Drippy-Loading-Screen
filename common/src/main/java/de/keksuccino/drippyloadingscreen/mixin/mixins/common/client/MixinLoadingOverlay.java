@@ -9,6 +9,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
 import de.keksuccino.drippyloadingscreen.GameStartupLoadingState;
+import de.keksuccino.drippyloadingscreen.platform.Services;
 import de.keksuccino.drippyloadingscreen.customization.DrippyOverlayScreen;
 import de.keksuccino.drippyloadingscreen.mixin.MixinCache;
 import de.keksuccino.fancymenu.customization.ScreenCustomization;
@@ -70,6 +71,9 @@ public class MixinLoadingOverlay {
     private void afterConstructDrippy(Minecraft mc, ReloadInstance reload, Consumer<?> consumer, boolean b, CallbackInfo info) {
 
         GameStartupLoadingState.INSTANCE.onLoadingScreenCreated();
+        if (GameStartupLoadingState.INSTANCE.isStartupLoadingScreenOpen()) {
+            Services.COMPAT.finishEarlyLoadingScreen();
+        }
 
         if (!initializedDrippy) {
             //This makes text rendering work in the game loading screen

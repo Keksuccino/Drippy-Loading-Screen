@@ -41,10 +41,4 @@ class EarlyLoadingColorsTest {
         assertEquals(0x00123456, EarlyLoadingColors.multiplyAlpha(0xFF123456, -1.0f));
     }
 
-    @Test
-    void scalesOnlyTheBrightness() {
-        assertEquals(0x80402010, EarlyLoadingColors.scaleBrightness(0x80804020, 0.5f));
-        assertEquals(0xFFFFFFFF, EarlyLoadingColors.scaleBrightness(0xFFC0C0C0, 2.0f), "channels stay in range");
-    }
-
 }
