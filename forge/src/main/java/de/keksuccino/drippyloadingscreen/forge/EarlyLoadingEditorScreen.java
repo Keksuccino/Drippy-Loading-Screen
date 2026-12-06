@@ -19,6 +19,7 @@ import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingRenderer
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingRenderer.LoggerMessage;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingTextures;
 import de.keksuccino.drippyloadingscreen.earlyshared.startup.StartupStatus;
+import de.keksuccino.drippyloadingscreen.earlyshared.util.ShortcutKeys;
 import de.keksuccino.drippyloadingscreen.forge.EarlyLoadingEditorCanvas.EditorTexture;
 import de.keksuccino.fancymenu.FancyMenu;
 import de.keksuccino.fancymenu.util.file.type.FileMediaType;
@@ -30,6 +31,7 @@ import de.keksuccino.fancymenu.util.resource.ResourceSourceType;
 import de.keksuccino.fancymenu.util.resource.ResourceSupplier;
 import de.keksuccino.fancymenu.util.resource.resources.texture.ITexture;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -254,20 +256,26 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (Screen.hasControlDown() && keyCode == GLFW.GLFW_KEY_Z) {
-            if (Screen.hasShiftDown()) {
-                redo();
-            } else {
-                undo();
+        boolean shiftDown = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+        // macOS uses Command for shortcuts and the other platforms Control.
+        // Windows reports AltGr as Control and Alt, so shortcuts ignore key presses with Alt to not fire while typing characters with AltGr
+        if ((modifiers & (Minecraft.ON_OSX ? GLFW.GLFW_MOD_SUPER : GLFW.GLFW_MOD_CONTROL)) != 0 && (modifiers & GLFW.GLFW_MOD_ALT) == 0) {
+            int shortcutKey = ShortcutKeys.resolve(keyCode, GLFW.glfwGetKeyName(keyCode, scanCode));
+            if (shortcutKey == GLFW.GLFW_KEY_Z) {
+                if (shiftDown) {
+                    redo();
+                } else {
+                    undo();
+                }
+                return true;
             }
-            return true;
-        }
-        if (Screen.hasControlDown() && keyCode == GLFW.GLFW_KEY_Y) {
-            redo();
-            return true;
+            if (shortcutKey == GLFW.GLFW_KEY_Y) {
+                redo();
+                return true;
+            }
         }
         if (this.selectedElement != null && this.activeMove == null && this.activeResize == null) {
-            int distance = Screen.hasShiftDown() ? LARGE_NUDGE : 1;
+            int distance = shiftDown ? LARGE_NUDGE : 1;
             if (keyCode == GLFW.GLFW_KEY_LEFT) {
                 nudgeSelectedElement(-distance, 0);
                 return true;
