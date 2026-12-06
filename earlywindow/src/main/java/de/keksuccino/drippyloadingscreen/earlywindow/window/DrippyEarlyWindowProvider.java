@@ -1,40 +1,28 @@
 package de.keksuccino.drippyloadingscreen.earlywindow.window;
 
-import de.keksuccino.drippyloadingscreen.earlyshared.indicator.UsageIndicatorType;
 import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingOptions;
 import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingOptionsParser;
-import de.keksuccino.drippyloadingscreen.earlyshared.options.WatermarkCorner;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingLayout.Viewport;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingProgress;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingRenderer;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingRenderer.LoggerMessage;
-import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingTextures;
 import de.keksuccino.drippyloadingscreen.earlyshared.sync.EarlyWindowReferenceSizeStore;
 import de.keksuccino.drippyloadingscreen.earlyshared.util.EarlyLoadingColors;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyWindowLaunchSize;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.offscreen.EarlyWindowFrameCapture;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.offscreen.EarlyWindowOffscreenMode;
-import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.DecodedTexture;
-import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader;
-import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader.Filter;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader.LoadedTexture;
+import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextures;
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.Consumer;
 import net.neoforged.fml.ModLoadingIssue;
 import net.neoforged.fml.earlydisplay.error.ErrorDisplay;
 import net.neoforged.fml.loading.FMLConfig;
@@ -60,7 +48,6 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     public static final String PROVIDER_NAME = "drippy_early_window";
     private static final Logger LOGGER = LogManager.getLogger();
     private static final Runnable EMPTY_TICK = () -> {};
-    private static final String MOJANG_LOGO_PATH = "assets/minecraft/textures/gui/title/mojangstudios.png";
     private static final boolean LOGGER_DEBUG_MODE = false;
     private static final int LOGGER_DEBUG_MAX_MESSAGES = 12;
     private static final long LOGGER_DEBUG_MESSAGE_INTERVAL_NANOS = 2_000_000_000L;
@@ -72,7 +59,6 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
             "Waiting for Minecraft bootstrap",
             "Completing early window handoff"
     };
-    private static final Duration WEB_TEXTURE_TIMEOUT = Duration.ofSeconds(20);
     private static final long RENDER_THREAD_STOP_TIMEOUT_MILLIS = 30_000L;
 
     private long window;
@@ -91,14 +77,12 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     private EarlyWindowCoreRenderer coreRenderer;
     private EarlyWindowCanvas canvas;
     private EarlyWindowFrameCapture frameCapture;
-    private final ConcurrentLinkedQueue<PendingTextureUpload> pendingWebTextures = new ConcurrentLinkedQueue<>();
-    private HttpClient httpClient;
 
     private Path gameDirectory;
     private Path drippyConfigDirectory;
     private EarlyLoadingOptions options = EarlyLoadingOptionsParser.parse(Map.of());
     private int backgroundColor = EarlyLoadingColors.MOJANG_RED;
-    private EarlyWindowTextureLoader textureLoader;
+    private EarlyWindowTextures textures;
     private String effectiveWindowTitle = "Minecraft";
     private String assetsDirectory;
     private String assetIndex;
@@ -106,7 +90,6 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     private String neoForgeVersion = "";
     private String lastProgressLabel = "";
 
-    private final EarlyLoadingTextures<LoadedTexture> textures = new EarlyLoadingTextures<>();
     private final EarlyLoadingRenderer<LoadedTexture> renderer = new EarlyLoadingRenderer<>();
     private final EarlyLoadingProgress progress = new EarlyLoadingProgress();
     private final List<LoggerMessage> loggerMessages = new ArrayList<>();
@@ -123,10 +106,12 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     public void initialize(ProgramArgs arguments) {
         EarlyWindowOffscreenMode.detect();
         this.gameDirectory = FMLPaths.GAMEDIR.get();
-        this.textureLoader = new EarlyWindowTextureLoader(this.gameDirectory, DrippyEarlyWindowProvider.class.getClassLoader());
         Path configDir = FMLPaths.CONFIGDIR.get();
         this.drippyConfigDirectory = configDir.resolve("drippyloadingscreen");
         this.options = EarlyLoadingOptionsParser.load(configDir);
+        // Textures get decoded in the background while the window gets created, so most of them are ready for the first frame
+        this.textures = new EarlyWindowTextures(this.gameDirectory, this.drippyConfigDirectory, DrippyEarlyWindowProvider.class.getClassLoader());
+        this.textures.load(this.options);
         this.effectiveWindowTitle = this.options.windowTitle();
         this.backgroundColor = this.options.backgroundColor(isDarkMojangBackground());
         this.assetsDirectory = arguments.get("assetsDir");
@@ -319,7 +304,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
 
     /**
      * Stops the render thread and waits until it released the GL context of the window, so the calling thread can take the context over.
-     * The render thread only checks {@link #running} between frames, so it can need a while to stop, for example when it still loads big textures.
+     * The render thread only checks {@link #running} between frames, so it can need a while to stop, for example when it uploads big textures.
      * Taking the context over while the render thread still has it makes every GL call of the new owner fail, so this waits as long as NeoForge's
      * own early window does and shows an error instead of crashing if the render thread is stuck.
      */
@@ -351,7 +336,6 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
             this.canvas = new EarlyWindowCanvas(this.coreRenderer);
             this.frameCapture = EarlyWindowFrameCapture.createIfRequested();
             GLFW.glfwSwapInterval(1);
-            loadTextures();
             this.lastProgressSampleNanos = System.nanoTime();
 
             while (this.running && !GLFW.glfwWindowShouldClose(this.window)) {
@@ -361,7 +345,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
             }
         } finally {
             cleanupRenderer();
-            cleanupTextures();
+            this.textures.close();
             GL.setCapabilities(null);
             GLFW.glfwMakeContextCurrent(0L);
         }
@@ -439,7 +423,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     }
 
     private void drawFrame() {
-        processPendingWebTextures();
+        this.textures.processUploads();
         long now = System.nanoTime();
         updateProgress(now);
         boolean capturing = this.frameCapture != null && this.frameCapture.beginCaptureIfDue(this.framebufferWidth, this.framebufferHeight, now);
@@ -454,7 +438,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         this.coreRenderer.beginFrame(this.windowWidth, this.windowHeight);
         this.canvas.setFrameNanos(now);
         Viewport viewport = new Viewport(this.windowWidth, this.windowHeight, this.framebufferWidth, this.framebufferHeight, this.baseWindowWidth, this.baseWindowHeight);
-        this.renderer.render(this.canvas, new EarlyLoadingRenderer.Frame<>(this.options, viewport, this.textures, this.backgroundColor, this.progress, collectLoggerMessages(now), false, now));
+        this.renderer.render(this.canvas, new EarlyLoadingRenderer.Frame<>(this.options, viewport, this.textures.textures(), this.backgroundColor, this.progress, collectLoggerMessages(now), false, now));
         this.coreRenderer.endFrame();
         GL11.glDisable(GL11.GL_BLEND);
         if (capturing) {
@@ -508,169 +492,6 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         }
     }
 
-    private void loadTextures() {
-        if (this.textureLoader == null) {
-            this.textureLoader = new EarlyWindowTextureLoader(this.gameDirectory, DrippyEarlyWindowProvider.class.getClassLoader());
-        }
-        TexturePathOrigin logoOrigin = loadConfiguredTexture(this.options.logo().texturePath(), texture -> this.textures.setLogo(texture, false), "logo texture");
-        if (this.textures.logo() == null && logoOrigin != TexturePathOrigin.REMOTE) {
-            // Minecraft renders this logo smoothly scaled
-            this.textures.setLogo(upload(this.textureLoader.decodeBundled(MOJANG_LOGO_PATH), Filter.LINEAR), true);
-        }
-        loadConfiguredTexture(this.options.backgroundTexturePath(), this.textures::setBackground, "background texture");
-        loadConfiguredTexture(this.options.bar().backgroundTexturePath(), this.textures::setBarBackground, "bar background texture");
-        loadConfiguredTexture(this.options.bar().progressTexturePath(), this.textures::setBarProgress, "bar progress texture");
-        for (WatermarkCorner corner : WatermarkCorner.values()) {
-            loadConfiguredTexture(this.options.watermark(corner).texturePath(), texture -> this.textures.setWatermark(corner, texture), corner.optionKey() + " watermark texture");
-        }
-        for (UsageIndicatorType type : UsageIndicatorType.values()) {
-            EarlyLoadingOptions.UsageIndicatorOptions indicator = this.options.usageIndicator(type);
-            if (indicator.hidden()) {
-                continue;
-            }
-            String label = type.optionKey() + " indicator";
-            loadConfiguredTexture(indicator.backgroundTexturePath(), texture -> this.textures.setUsageIndicatorBackground(type, texture), label + " background texture");
-            loadConfiguredTexture(indicator.fillTexturePath(), texture -> this.textures.setUsageIndicatorFill(type, texture), label + " fill texture");
-        }
-    }
-
-    private TexturePathOrigin loadConfiguredTexture(String configuredPath, Consumer<LoadedTexture> setter, String label) {
-        if (configuredPath == null || configuredPath.isBlank()) {
-            setter.accept(null);
-            return TexturePathOrigin.NONE;
-        }
-        if (isWebSource(configuredPath)) {
-            setter.accept(null);
-            enqueueWebTexture(configuredPath, setter, label);
-            return TexturePathOrigin.REMOTE;
-        }
-        setter.accept(upload(this.textureLoader.decodeUserTexture(configuredPath), Filter.NEAREST));
-        return TexturePathOrigin.LOCAL;
-    }
-
-    /**
-     * Uploads the decoded texture and frees its decoded pixels, or returns {@code null} if there is no decoded texture.
-     */
-    private LoadedTexture upload(DecodedTexture decoded, Filter filter) {
-        if (decoded == null) {
-            return null;
-        }
-        try (decoded) {
-            return this.textureLoader.upload(decoded, filter);
-        }
-    }
-
-    private void cleanupTextures() {
-        deleteTexture(this.textures.background());
-        deleteTexture(this.textures.logo());
-        deleteTexture(this.textures.barBackground());
-        deleteTexture(this.textures.barProgress());
-        for (WatermarkCorner corner : WatermarkCorner.values()) {
-            deleteTexture(this.textures.watermark(corner));
-        }
-        for (UsageIndicatorType type : UsageIndicatorType.values()) {
-            deleteTexture(this.textures.usageIndicatorBackground(type));
-            deleteTexture(this.textures.usageIndicatorFill(type));
-        }
-        this.pendingWebTextures.clear();
-    }
-
-    private void deleteTexture(LoadedTexture texture) {
-        if (texture != null) {
-            texture.delete();
-        }
-    }
-
-    private void enqueueWebTexture(String source, Consumer<LoadedTexture> setter, String label) {
-        URI uri;
-        try {
-            uri = URI.create(source.trim());
-        } catch (IllegalArgumentException ex) {
-            LOGGER.warn("[DRIPPY LOADING SCREEN] Ignoring invalid URL '{}' for {}", source, label);
-            LOGGER.debug("[DRIPPY LOADING SCREEN] Detailed invalid URL reason for {}", label, ex);
-            return;
-        }
-        HttpRequest request = HttpRequest.newBuilder(uri)
-                .timeout(WEB_TEXTURE_TIMEOUT)
-                .header("Accept", "image/apng,image/png,image/jpeg,image/gif,image/*;q=0.8,*/*;q=0.5")
-                .GET()
-                .build();
-        httpClient().sendAsync(request, HttpResponse.BodyHandlers.ofByteArray())
-                .whenComplete((response, throwable) -> {
-                    if (throwable != null) {
-                        LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to fetch web texture {} from {}", label, source);
-                        LOGGER.debug("[DRIPPY LOADING SCREEN] Detailed fetch failure for {}", label, throwable);
-                        return;
-                    }
-                    if (response == null) {
-                        LOGGER.warn("[DRIPPY LOADING SCREEN] Missing response while fetching web texture {} from {}", label, source);
-                        return;
-                    }
-                    int status = response.statusCode();
-                    if (status < 200 || status >= 300) {
-                        LOGGER.warn("[DRIPPY LOADING SCREEN] Web texture {} returned HTTP {} from {}", label, status, source);
-                        return;
-                    }
-                    byte[] body = response.body();
-                    if (body == null || body.length == 0) {
-                        LOGGER.warn("[DRIPPY LOADING SCREEN] Web texture {} from {} returned empty body", label, source);
-                        return;
-                    }
-                    this.pendingWebTextures.add(new PendingTextureUpload(body, setter, label));
-                });
-    }
-
-    private HttpClient httpClient() {
-        if (this.httpClient == null) {
-            this.httpClient = HttpClient.newBuilder()
-                    .followRedirects(HttpClient.Redirect.NORMAL)
-                    .connectTimeout(WEB_TEXTURE_TIMEOUT)
-                    .build();
-        }
-        return this.httpClient;
-    }
-
-    private boolean isWebSource(String configuredPath) {
-        if (configuredPath == null) {
-            return false;
-        }
-        String trimmed = configuredPath.trim();
-        if (trimmed.isEmpty()) {
-            return false;
-        }
-        String lower = trimmed.toLowerCase(Locale.ROOT);
-        return lower.startsWith("http://") || lower.startsWith("https://");
-    }
-
-    private void processPendingWebTextures() {
-        if (this.pendingWebTextures.isEmpty()) {
-            return;
-        }
-        if (this.textureLoader == null) {
-            this.textureLoader = new EarlyWindowTextureLoader(this.gameDirectory, DrippyEarlyWindowProvider.class.getClassLoader());
-        }
-        PendingTextureUpload pending;
-        while ((pending = this.pendingWebTextures.poll()) != null) {
-            try {
-                LoadedTexture texture = upload(this.textureLoader.decodeUserTexture(pending.data(), pending.label()), Filter.NEAREST);
-                if (texture != null) {
-                    pending.setter().accept(texture);
-                }
-            } catch (Exception ex) {
-                LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to create web texture {}", pending.label());
-                LOGGER.debug("[DRIPPY LOADING SCREEN] Detailed web texture failure for {}", pending.label(), ex);
-            }
-        }
-    }
-
-    private record PendingTextureUpload(byte[] data, Consumer<LoadedTexture> setter, String label) {}
-
     private record DebugLoggerMessage(String text, long createdAtNanos) {}
-
-    private enum TexturePathOrigin {
-        NONE,
-        LOCAL,
-        REMOTE
-    }
 
 }
