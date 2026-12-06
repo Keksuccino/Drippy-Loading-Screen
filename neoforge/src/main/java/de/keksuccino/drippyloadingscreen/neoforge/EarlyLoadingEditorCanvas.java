@@ -7,8 +7,8 @@ import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Draws the early loading screen preview of {@link EarlyLoadingEditorScreen} with Minecraft's GUI rendering.<br>
- * Canvas units are pixels of the game window, like in the early window, so {@link #begin(GuiGraphicsExtractor, float)} scales them down to GUI units.
+ * Draws the early loading screen preview of {@link EarlyLoadingEditorScreen} with Minecraft's GUI rendering. The early window lays everything out
+ * in GUI pixels and uses Minecraft's font, so the preview draws in GUI units with Minecraft's font and looks exactly like the early window.
  */
 final class EarlyLoadingEditorCanvas implements EarlyLoadingCanvas<EarlyLoadingEditorCanvas.EditorTexture> {
 
@@ -20,22 +20,10 @@ final class EarlyLoadingEditorCanvas implements EarlyLoadingCanvas<EarlyLoadingE
     }
 
     /**
-     * Starts drawing in canvas units.
-     *
-     * @param guiFactor GUI units per window pixel.
+     * Sets the graphics of the current frame. Needs to get called before drawing.
      */
-    void begin(@NotNull GuiGraphicsExtractor graphics, float guiFactor) {
+    void setGraphics(@NotNull GuiGraphicsExtractor graphics) {
         this.graphics = graphics;
-        graphics.pose().pushMatrix();
-        graphics.pose().scale(guiFactor, guiFactor);
-    }
-
-    /**
-     * Stops drawing in canvas units. Needs to get called once for every call of {@link #begin(GuiGraphicsExtractor, float)}.
-     */
-    void end() {
-        this.graphics.pose().popMatrix();
-        this.graphics = null;
     }
 
     @Override
@@ -50,6 +38,9 @@ final class EarlyLoadingEditorCanvas implements EarlyLoadingCanvas<EarlyLoadingE
 
     @Override
     public void texture(@NotNull EditorTexture texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1) {
+        if (width <= 0.0f || height <= 0.0f) {
+            return;
+        }
         int left = Math.round(x);
         int top = Math.round(y);
         this.graphics.blit(texture.location(), left, top, Math.max(left + 1, Math.round(x + width)), Math.max(top + 1, Math.round(y + height)), u0, u1, v0, v1);

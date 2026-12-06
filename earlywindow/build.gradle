@@ -43,6 +43,7 @@ dependencies {
     compileOnly "org.lwjgl:lwjgl-sdl:${lwjglVersion}"
     compileOnly "org.lwjgl:lwjgl-opengl:${lwjglVersion}"
     compileOnly "org.lwjgl:lwjgl-stb:${lwjglVersion}"
+    compileOnly "org.jetbrains:annotations:24.1.0"
     implementation "com.github.Keksuccino:japng:0.5.3"
     implementation project(":earlyshared")
 

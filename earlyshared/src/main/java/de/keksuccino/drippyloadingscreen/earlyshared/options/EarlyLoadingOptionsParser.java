@@ -30,6 +30,7 @@ public final class EarlyLoadingOptionsParser {
 
     private static final Logger LOGGER = LogManager.getLogger();
 
+    public static final String OPTIONS_FILE_NAME = "options.txt";
     private static final String SECTION_PREFIX = "##[";
     private static final String[] PLACEHOLDER_TEXTURE_VALUES = {
             EarlyLoadingSettings.PLACEHOLDER_IMAGE,
@@ -42,24 +43,37 @@ public final class EarlyLoadingOptionsParser {
 
     /**
      * Reads the early loading options from {@code <config directory>/drippyloadingscreen/options.txt}. Uses the defaults if the file can't be read.
+     * Options of an older layout version get migrated in memory, because Drippy itself only migrates the file once it runs.
      */
     @NotNull
     public static EarlyLoadingOptions load(@NotNull Path configDirectory) {
-        Path optionsFile = configDirectory.resolve("drippyloadingscreen").resolve("options.txt");
+        Path optionsFile = configDirectory.resolve("drippyloadingscreen").resolve(OPTIONS_FILE_NAME);
+        Map<String, String> values = readValues(optionsFile);
+        if (EarlyLoadingOptionsMigration.isLegacy(values)) {
+            values = EarlyLoadingOptionsMigration.migrate(values, EarlyLoadingOptionsMigration.LegacyReference.resolve(configDirectory, values));
+        }
+        return parse(values);
+    }
+
+    /**
+     * Reads all values of Drippy's options file by key, as text. Returns no values if the file doesn't exist or can't be read.
+     */
+    @NotNull
+    public static Map<String, String> readValues(@NotNull Path optionsFile) {
+        Map<String, String> values = new HashMap<>();
         if (!Files.isRegularFile(optionsFile)) {
             LOGGER.debug("[DRIPPY LOADING SCREEN] Early loading options file {} not found, using defaults", optionsFile);
-            return parse(Map.of());
+            return values;
         }
-        Map<String, String> values = new HashMap<>();
         try {
             for (String rawLine : Files.readAllLines(optionsFile, StandardCharsets.UTF_8)) {
                 parseLine(rawLine, values);
             }
         } catch (IOException ex) {
             LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to read Drippy options from {}", optionsFile, ex);
-            return parse(Map.of());
+            values.clear();
         }
-        return parse(values);
+        return values;
     }
 
     /**
@@ -93,8 +107,8 @@ public final class EarlyLoadingOptionsParser {
     private static ImageOptions parseImage(Map<String, String> values, EarlyLoadingSettings.ImageSettings settings) {
         return new ImageOptions(
                 parseTexture(values, settings.texturePath()),
-                parseInt(values, settings.width()),
-                parseInt(values, settings.height()),
+                parseSize(values, settings.width(), 1),
+                parseSize(values, settings.height(), 1),
                 parseInt(values, settings.offsetX()),
                 parseInt(values, settings.offsetY()),
                 (settings.hidden() != null) && parseBoolean(values, settings.hidden())
@@ -105,8 +119,8 @@ public final class EarlyLoadingOptionsParser {
         return new BarOptions(
                 parseTexture(values, settings.backgroundTexturePath()),
                 parseTexture(values, settings.progressTexturePath()),
-                Math.max(EarlyLoadingOptions.MIN_BAR_WIDTH, parseInt(values, settings.width())),
-                Math.max(EarlyLoadingOptions.MIN_BAR_HEIGHT, parseInt(values, settings.height())),
+                parseSize(values, settings.width(), EarlyLoadingOptions.MIN_BAR_WIDTH),
+                parseSize(values, settings.height(), EarlyLoadingOptions.MIN_BAR_HEIGHT),
                 parseInt(values, settings.offsetX()),
                 parseInt(values, settings.offsetY()),
                 parseBoolean(values, settings.hidden()),
@@ -124,7 +138,8 @@ public final class EarlyLoadingOptionsParser {
                 parseBoolean(values, settings.hidden()),
                 parseColor(values, settings.textColor()),
                 parseInt(values, settings.offsetX()),
-                parseInt(values, settings.offsetY())
+                parseInt(values, settings.offsetY()),
+                parseTextScale(values, settings.textScale())
         );
     }
 
@@ -183,6 +198,12 @@ public final class EarlyLoadingOptionsParser {
         } catch (NumberFormatException ex) {
             return setting.defaultValue();
         }
+    }
+
+    /** Sizes of 0 or less mean the automatic size ({@link EarlyLoadingSettings#VANILLA_SIZE}), other sizes are at least the given minimum. */
+    private static int parseSize(Map<String, String> values, Setting<Integer> setting, int min) {
+        int size = parseInt(values, setting);
+        return (size <= 0) ? EarlyLoadingSettings.VANILLA_SIZE : Math.max(min, size);
     }
 
     private static float parseTextScale(Map<String, String> values, Setting<Float> setting) {

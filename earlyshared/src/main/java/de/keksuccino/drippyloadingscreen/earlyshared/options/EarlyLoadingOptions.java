@@ -7,8 +7,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Map;
 
 /**
- * The early loading options, parsed and sanitized by {@link EarlyLoadingOptionsParser}. Colors are ARGB ints, and texture paths are {@code null} if
- * the element has no image.
+ * The early loading options, parsed and sanitized by {@link EarlyLoadingOptionsParser}. Colors are ARGB ints, texture paths are {@code null} if
+ * the element has no image, and sizes and offsets are in GUI pixels.
  *
  * @param windowWidthOverride The width of the window, or a value of 0 or less to use the width of the mod loader's config.
  * @param customBackgroundColor {@code null} if the background color follows Minecraft's "Monochrome Logo" setting.
@@ -27,10 +27,11 @@ public record EarlyLoadingOptions(
         @NotNull Map<UsageIndicatorType, UsageIndicatorOptions> usageIndicators
 ) {
 
-    public static final int MIN_BAR_WIDTH = 32;
-    public static final int MIN_BAR_HEIGHT = 6;
-    public static final int MIN_INDICATOR_WIDTH = 16;
-    public static final int MIN_INDICATOR_HEIGHT = 4;
+    /** The smallest bar that still shows its frame, the gap and a fill of one pixel, like Minecraft's progress bar. */
+    public static final int MIN_BAR_WIDTH = 16;
+    public static final int MIN_BAR_HEIGHT = 5;
+    public static final int MIN_INDICATOR_WIDTH = 8;
+    public static final int MIN_INDICATOR_HEIGHT = 5;
     public static final float MIN_TEXT_SCALE = 0.5f;
     public static final float MAX_TEXT_SCALE = 3.0f;
 
@@ -55,19 +56,21 @@ public record EarlyLoadingOptions(
     }
 
     /**
-     * @param width The configured width, or a value of 0 or less to use the width of the image.
+     * @param width The configured width, or {@link EarlyLoadingSettings#VANILLA_SIZE} for the automatic size: the size of the logo in Minecraft's
+     *              loading screen for the logo, and the size of the image for watermarks.
      * @param hidden Always {@code false} for elements that can't get hidden.
      */
     public record ImageOptions(@Nullable String texturePath, int width, int height, int offsetX, int offsetY, boolean hidden) {
     }
 
     /**
-     * @param showText If the text below the bar is visible. The text supports {@code {progress}}.
+     * @param width The configured width, or {@link EarlyLoadingSettings#VANILLA_SIZE} for the width of Minecraft's progress bar.
+     * @param showText If the text below the bar is visible. The text supports the placeholders of {@code EarlyLoadingText#formatProgressText}.
      */
     public record BarOptions(@Nullable String backgroundTexturePath, @Nullable String progressTexturePath, int width, int height, int offsetX, int offsetY, boolean hidden, int frameColor, int fillColor, boolean showText, @NotNull String text, int textColor, float textScale) {
     }
 
-    public record LoggerOptions(boolean hidden, int textColor, int offsetX, int offsetY) {
+    public record LoggerOptions(boolean hidden, int textColor, int offsetX, int offsetY, float textScale) {
     }
 
     /**

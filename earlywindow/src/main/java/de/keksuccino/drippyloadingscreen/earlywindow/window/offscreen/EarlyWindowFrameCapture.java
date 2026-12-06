@@ -21,10 +21,12 @@ public final class EarlyWindowFrameCapture implements AutoCloseable {
     private static final Logger LOGGER = LogManager.getLogger();
 
     public static final String ENV_VARIABLE = "DRIPPY_TEST_EARLY_WINDOW_CAPTURE_DIR";
-    private static final long CAPTURE_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(2L);
+    public static final String INTERVAL_ENV_VARIABLE = "DRIPPY_TEST_EARLY_WINDOW_CAPTURE_INTERVAL_MS";
+    private static final long DEFAULT_CAPTURE_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(2L);
     private static final int MAX_CAPTURES = 30;
 
     private final Path directory;
+    private final long captureIntervalNanos;
     private long nextCaptureNanos;
     private int captureCount;
     private int framebuffer;
@@ -33,8 +35,9 @@ public final class EarlyWindowFrameCapture implements AutoCloseable {
     private int height;
     private boolean capturing;
 
-    private EarlyWindowFrameCapture(Path directory) {
+    private EarlyWindowFrameCapture(Path directory, long captureIntervalNanos) {
         this.directory = directory;
+        this.captureIntervalNanos = captureIntervalNanos;
     }
 
     /**
@@ -45,8 +48,17 @@ public final class EarlyWindowFrameCapture implements AutoCloseable {
         if (!EarlyWindowOffscreenMode.isEnabled() || directory == null || directory.isBlank()) {
             return null;
         }
-        LOGGER.info("[DRIPPY LOADING SCREEN] Early window frames get captured to {}", directory);
-        return new EarlyWindowFrameCapture(Path.of(directory));
+        long intervalNanos = DEFAULT_CAPTURE_INTERVAL_NANOS;
+        String interval = System.getenv(INTERVAL_ENV_VARIABLE);
+        if (interval != null && !interval.isBlank()) {
+            try {
+                intervalNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(1L, Long.parseLong(interval.trim())));
+            } catch (NumberFormatException ex) {
+                LOGGER.warn("[DRIPPY LOADING SCREEN] Ignoring invalid early window capture interval '{}'", interval);
+            }
+        }
+        LOGGER.info("[DRIPPY LOADING SCREEN] Early window frames get captured to {} every {} ms", directory, TimeUnit.NANOSECONDS.toMillis(intervalNanos));
+        return new EarlyWindowFrameCapture(Path.of(directory), intervalNanos);
     }
 
     /**
@@ -59,7 +71,7 @@ public final class EarlyWindowFrameCapture implements AutoCloseable {
         if (this.captureCount >= MAX_CAPTURES || nowNanos < this.nextCaptureNanos) {
             return false;
         }
-        this.nextCaptureNanos = nowNanos + CAPTURE_INTERVAL_NANOS;
+        this.nextCaptureNanos = nowNanos + this.captureIntervalNanos;
         ensureFramebuffer(Math.max(1, framebufferWidth), Math.max(1, framebufferHeight));
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, this.framebuffer);
         this.capturing = true;
