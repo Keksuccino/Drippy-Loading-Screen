@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib import error, request
@@ -49,9 +49,13 @@ LOADER_INFOS: Dict[str, LoaderInfo] = {
     "fabric": LoaderInfo("fabric", "Fabric", "fabric", "Fabric"),
     "forge": LoaderInfo("forge", "Forge", "forge", "Forge"),
     "neoforge": LoaderInfo("neoforge", "NeoForge", "neoforge", "NeoForge"),
+    # The earlywindow module has no loader of its own. discover_loader_modules() replaces this
+    # entry with the info of the loader it gets uploaded for, before anything else reads it.
     "earlywindow": LoaderInfo("earlywindow", "NeoForge", "neoforge", "NeoForge"),
     "quilt": LoaderInfo("quilt", "Quilt", "quilt", "Quilt"),
 }
+# Loaders the earlywindow module can get built for, in the order they get checked
+EARLYWINDOW_HOST_LOADERS = ("neoforge", "forge")
 
 
 @dataclass(frozen=True)
@@ -387,7 +391,26 @@ def discover_loader_modules(project_root: Path) -> List[str]:
             "No supported loader modules found. Expected at least one of: "
             + ", ".join(LOADER_INFOS)
         )
+    if EARLYWINDOW_MODULE in modules:
+        configure_earlywindow_loader(modules)
     return modules
+
+
+def configure_earlywindow_loader(modules: Sequence[str]) -> None:
+    host_loader = next(
+        (loader for loader in EARLYWINDOW_HOST_LOADERS if loader in modules),
+        None,
+    )
+    if host_loader is None:
+        raise UploadError(
+            "The earlywindow module needs one of these modules next to it, "
+            "to know which loader it gets uploaded for: "
+            + ", ".join(EARLYWINDOW_HOST_LOADERS)
+        )
+    LOADER_INFOS[EARLYWINDOW_MODULE] = replace(
+        LOADER_INFOS[host_loader],
+        module=EARLYWINDOW_MODULE,
+    )
 
 
 def load_config(config_path: Path) -> Dict[str, Any]:
@@ -709,7 +732,7 @@ def loader_fancy_name(loader: str) -> str:
 
 def module_display_name(loader: str) -> str:
     if loader == EARLYWINDOW_MODULE:
-        return "EarlyWindow (NeoForge)"
+        return f"EarlyWindow ({loader_fancy_name(loader)})"
     return loader_fancy_name(loader)
 
 
