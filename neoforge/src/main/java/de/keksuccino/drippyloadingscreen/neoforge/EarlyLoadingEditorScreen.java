@@ -260,18 +260,22 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Override
     public boolean keyPressed(@NotNull KeyEvent event) {
-        // Shortcuts use the key code of the keyboard layout, like Minecraft's own shortcuts
-        if (event.hasControlDownWithQuirk() && event.shortcutKey() == InputConstants.KEYCODE_Z) {
-            if (event.hasShiftDown()) {
-                redo();
-            } else {
-                undo();
+        // Windows reports AltGr as Control and Alt, so shortcuts ignore key presses with Alt to not fire while typing characters with AltGr
+        if (event.hasControlDownWithQuirk() && !event.hasAltDown()) {
+            // Minecraft reports the key the keyboard layout puts on the pressed key for shortcuts, so they follow layouts like QWERTZ or AZERTY
+            int shortcutKey = event.shortcutKey();
+            if (shortcutKey == InputConstants.KEYCODE_Z) {
+                if (event.hasShiftDown()) {
+                    redo();
+                } else {
+                    undo();
+                }
+                return true;
             }
-            return true;
-        }
-        if (event.hasControlDownWithQuirk() && event.shortcutKey() == InputConstants.KEYCODE_Y) {
-            redo();
-            return true;
+            if (shortcutKey == InputConstants.KEYCODE_Y) {
+                redo();
+                return true;
+            }
         }
         if (this.selectedElement != null && this.activeMove == null && this.activeResize == null) {
             int distance = event.hasShiftDown() ? LARGE_NUDGE : 1;

@@ -31,6 +31,7 @@ import de.keksuccino.fancymenu.util.rendering.ui.screen.resource.ResourceChooser
 import de.keksuccino.fancymenu.util.rendering.ui.tooltip.UITooltip;
 import de.keksuccino.fancymenu.util.resource.ResourceSupplier;
 import de.keksuccino.fancymenu.util.resource.resources.texture.ITexture;
+import net.minecraft.client.input.InputQuirks;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.Mth;
@@ -101,7 +102,8 @@ final class EarlyLoadingEditorMenus {
 
         menu.addClickableEntry("reset_all", Component.translatable(KEY_PREFIX + "background.reset_all"), (contextMenu, entry) -> {
             contextMenu.closeMenuChain();
-            Dialogs.openMessageWithCallback(Component.translatable(KEY_PREFIX + "background.reset_all.confirm"), MessageDialogStyle.WARNING, confirmed -> {
+            Component undoShortcut = Component.translatable(InputQuirks.REPLACE_CTRL_KEY_WITH_CMD_KEY ? "drippyloadingscreen.early_loading.editor.undo_shortcut.macos" : "drippyloadingscreen.early_loading.editor.undo_shortcut");
+            Dialogs.openMessageWithCallback(Component.translatable(KEY_PREFIX + "background.reset_all.confirm", undoShortcut), MessageDialogStyle.WARNING, confirmed -> {
                 if (confirmed) {
                     this.editor.resetAllOptions();
                 }
