@@ -63,15 +63,18 @@ DRIPPY_TEST_EARLY_WINDOW=true JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offsc
   the current `earlywindow` jar into the `mods` folder of the game directory before every launch.
 - The early window opens before any mod code or mixin runs, so it has its own off-screen mode
   (`earlywindow/.../window/offscreen/EarlyWindowOffscreenMode`). It reads the same `DRIPPY_TEST_OFFSCREEN` variable and only works in
-  a development launch. It disables the macOS menu bar before its GLFW init, creates the window hidden and unfocused, keeps it windowed
-  and only logs its error dialogs. NeoForge hands this window over to Minecraft, so the game window stays hidden too, even when
-  Drippy's own mod doesn't get loaded.
+  a development launch. It makes SDL run the game as macOS background app before its SDL init, so the game gets no Dock icon or
+  menu bar and can't get activated, also after the handover, because SDL only sets that up once. It creates the window hidden and
+  not focusable, keeps it windowed and only logs its error dialogs.
+- Minecraft creates its own window. At the handover (`handOverToMinecraft`), Drippy's early window stops rendering and gets destroyed,
+  and NeoForge moves and sizes the hidden game window like the early window, then shows it. Drippy's `MixinEarlyWindowHandoff` keeps it
+  hidden (see "How it works" above).
 - The game log contains `[DRIPPY LOADING SCREEN] Off-screen test client mode is active! The early loading window stays hidden and unfocused.`
   when the mode works.
 - To see what the early window renders, set `DRIPPY_TEST_EARLY_WINDOW_CAPTURE_DIR` to an absolute directory path. The hidden window has
   no usable default framebuffer on every platform, so in off-screen mode `EarlyWindowFrameCapture` (next to `EarlyWindowOffscreenMode`)
   renders a frame into its own framebuffer every 2 seconds and saves it as `early_window_<number>.png` in that directory, up to 30 frames
-  per launch. The captures have the size of the window's framebuffer and are the right way up. The game log contains
+  per launch, until the handover. The captures have the size of the window's framebuffer and are the right way up. The game log contains
   `[DRIPPY LOADING SCREEN] Captured early window frame: <file>` for every capture.
   ```bash
   DRIPPY_TEST_EARLY_WINDOW=true DRIPPY_TEST_RUN_DIR=run_client_test DRIPPY_TEST_EARLY_WINDOW_CAPTURE_DIR="$PWD/run_client_test/early_window_captures" JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offscreen_client.sh neoforge
@@ -84,8 +87,6 @@ DRIPPY_TEST_EARLY_WINDOW=true JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offsc
   NeoForge then shows its fatal error screen in the early window (`ErrorDisplay.fatal`) and never starts Minecraft, so no Drippy
   code (and no test code) runs in the game. `jstack <game pid>` shows the main thread in `ErrorDisplay.fatal` while that screen is open.
   Check the game log and the `crash-reports` folder, then stop the Java process of the game. Remove the test mod afterwards.
-- The FML version of the current NeoForge version (12.0.0) never loads an early window provider, so neither NeoForge's nor Drippy's
-  early window opens, no matter what the FML config says.
 
 ### Writing in-game tests
 

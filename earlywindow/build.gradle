@@ -31,20 +31,18 @@ repositories {
     }
 }
 
-def lwjglVersion = '3.4.1'
+def lwjglVersion = '3.4.3'
 // Match the FML and early-display LWJGL versions shipped by the selected NeoForge.
-def fancymodloader_version = '12.0.0'
+def fancymodloader_version = '12.0.17'
 
 dependencies {
     compileOnly "net.neoforged:neoforge:${neoforge_version}"
     compileOnly "net.neoforged.fancymodloader:loader:${fancymodloader_version}"
     compileOnly "net.neoforged.fancymodloader:earlydisplay:${fancymodloader_version}"
     compileOnly "org.lwjgl:lwjgl:${lwjglVersion}"
-    compileOnly "org.lwjgl:lwjgl-glfw:${lwjglVersion}"
+    compileOnly "org.lwjgl:lwjgl-sdl:${lwjglVersion}"
     compileOnly "org.lwjgl:lwjgl-opengl:${lwjglVersion}"
     compileOnly "org.lwjgl:lwjgl-stb:${lwjglVersion}"
-    compileOnly "org.lwjgl:lwjgl-jemalloc:${lwjglVersion}"
-    compileOnly "org.lwjgl:lwjgl-tinyfd:${lwjglVersion}"
     implementation "com.github.Keksuccino:japng:0.5.3"
     implementation project(":earlyshared")
 

@@ -32,9 +32,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.neoforged.fml.ModLoadingIssue;
 import net.neoforged.fml.earlydisplay.error.ErrorDisplay;
+import net.neoforged.fml.earlydisplay.render.backend.ELSRenderBackend;
+import net.neoforged.fml.earlydisplay.render.backend.opengl.GlRenderer;
+import net.neoforged.fml.loading.EarlyLoadingScreenController.WindowState;
 import net.neoforged.fml.loading.FMLConfig;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.fml.loading.ProgramArgs;
@@ -43,16 +48,11 @@ import net.neoforged.fml.loading.progress.StartupNotificationManager;
 import net.neoforged.neoforgespi.earlywindow.ImmediateWindowProvider;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.lwjgl.glfw.Callbacks;
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.glfw.GLFWErrorCallback;
-import org.lwjgl.glfw.GLFWVidMode;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
+import org.lwjgl.sdl.SDLError;
+import org.lwjgl.sdl.SDLMessageBox;
 
 public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
 
@@ -73,18 +73,14 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     };
     private static final Duration WEB_TEXTURE_TIMEOUT = Duration.ofSeconds(20);
     private static final long RENDER_THREAD_STOP_TIMEOUT_MILLIS = 30_000L;
+    private static final long RENDER_THREAD_STOP_POLL_MILLIS = 10L;
 
-    private long window;
+    private EarlyWindowSdlWindow window;
     private volatile boolean running;
-    private int windowWidth;
-    private int windowHeight;
     private int baseWindowWidth = 1;
     private int baseWindowHeight = 1;
-    private int framebufferWidth;
-    private int framebufferHeight;
-    private int windowX;
-    private int windowY;
     private Runnable ticker = EMPTY_TICK;
+    private Supplier<Object> handoverRenderBackend;
     private Thread renderThread;
     private GLCapabilities renderCapabilities;
     private EarlyWindowCoreRenderer coreRenderer;
@@ -104,7 +100,6 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     private String minecraftVersion = "";
     private String neoForgeVersion = "";
     private String lastProgressLabel = "";
-    private boolean vulkanBackendRequested;
 
     private final EarlyLoadingTextures<LoadedTexture> textures = new EarlyLoadingTextures<>();
     private final EarlyLoadingRenderer<LoadedTexture> renderer = new EarlyLoadingRenderer<>();
@@ -120,6 +115,16 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     }
 
     @Override
+    public boolean isSupportedEnvironment() {
+        // Like NeoForge's own early window, which doesn't run in CI environments either
+        if (System.getenv("CI") != null) {
+            LOGGER.info("[DRIPPY LOADING SCREEN] Detected CI environment, disabling the early window.");
+            return false;
+        }
+        return true;
+    }
+
+    @Override
     public void initialize(ProgramArgs arguments) {
         EarlyWindowOffscreenMode.detect();
         this.gameDirectory = FMLPaths.GAMEDIR.get();
@@ -131,11 +136,10 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         this.backgroundColor = this.options.backgroundColor(isDarkMojangBackground());
         this.assetsDirectory = arguments.get("assetsDir");
         this.assetIndex = arguments.get("assetIndex");
-        this.vulkanBackendRequested = isVulkanBackendRequested(arguments);
 
         setupWindow(arguments.getArguments());
         startRenderThread();
-        this.ticker = this::pollEvents;
+        this.ticker = this.window::pollEvents;
     }
 
     @Override
@@ -153,151 +157,18 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     }
 
     private void setupWindow(String[] arguments) {
-        GLFWErrorCallback.createPrint(System.err).set();
-        EarlyWindowOffscreenMode.prepareBackendInit();
-        if (!GLFW.glfwInit()) {
-            throw new IllegalStateException("[DRIPPY LOADING SCREEN] Failed to initialize GLFW for Drippy early window!");
-        }
-
         int configuredWidth = FMLConfig.getIntConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_WIDTH);
         int configuredHeight = FMLConfig.getIntConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_HEIGHT);
         boolean configuredMaximized = FMLConfig.getBoolConfigValue(FMLConfig.ConfigValue.EARLY_WINDOW_MAXIMIZED);
         EarlyWindowLaunchSize launchSize = EarlyWindowLaunchSize.resolve(arguments, configuredWidth, configuredHeight, configuredMaximized, this.options.windowWidthOverride(), this.options.windowHeightOverride());
-        this.windowWidth = launchSize.width();
-        this.windowHeight = launchSize.height();
         this.baseWindowWidth = launchSize.referenceWidth();
         this.baseWindowHeight = launchSize.referenceHeight();
         EarlyWindowReferenceSizeStore.persist(this.drippyConfigDirectory, this.baseWindowWidth, this.baseWindowHeight);
 
-        GLFW.glfwDefaultWindowHints();
-        GLFW.glfwWindowHint(GLFW.GLFW_CLIENT_API, GLFW.GLFW_OPENGL_API);
-        GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_CREATION_API, GLFW.GLFW_NATIVE_CONTEXT_API);
-        GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR, 3);
-        GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR, 3);
-        GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_PROFILE, GLFW.GLFW_OPENGL_CORE_PROFILE);
-        GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_FORWARD_COMPAT, GLFW.GLFW_TRUE);
-        GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_TRUE);
-        GLFW.glfwWindowHint(GLFW.GLFW_RESIZABLE, GLFW.GLFW_TRUE);
-        EarlyWindowOffscreenMode.prepareWindowCreation();
-        if (FMLConfig.getBoolConfigValue(FMLConfig.ConfigValue.DEBUG_OPENGL)) {
-            GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_DEBUG_CONTEXT, GLFW.GLFW_TRUE);
-        }
-
-        this.window = GLFW.glfwCreateWindow(this.windowWidth, this.windowHeight, this.effectiveWindowTitle, 0L, 0L);
-        if (this.window == 0L) {
-            throw new IllegalStateException("[DRIPPY LOADING SCREEN] Failed to create Drippy early window! " + readLastGlfwError());
-        }
-
-        centerWindow();
-        // Off-screen test clients stay windowed, because maximizing can show the window
-        if (launchSize.maximized() && !EarlyWindowOffscreenMode.isEnabled()) {
-            GLFW.glfwMaximizeWindow(this.window);
-            updateWindowBounds();
-        }
-        GLFW.glfwMakeContextCurrent(this.window);
-        updateFramebufferFromWindow();
-        GLFW.glfwSetFramebufferSizeCallback(this.window, (handle, width, height) -> {
-            this.framebufferWidth = Math.max(1, width);
-            this.framebufferHeight = Math.max(1, height);
-        });
-        GLFW.glfwSetWindowSizeCallback(this.window, (handle, width, height) -> {
-            this.windowWidth = Math.max(1, width);
-            this.windowHeight = Math.max(1, height);
-        });
-        GLFW.glfwSetWindowPosCallback(this.window, (handle, x, y) -> {
-            this.windowX = x;
-            this.windowY = y;
-        });
-
-        if (!EarlyWindowOffscreenMode.isEnabled()) {
-            GLFW.glfwShowWindow(this.window);
-        }
-        GLFW.glfwMakeContextCurrent(0L);
+        // Off-screen test clients stay windowed, like the game window in that mode
+        boolean maximized = launchSize.maximized() && !EarlyWindowOffscreenMode.isEnabled();
+        this.window = EarlyWindowSdlWindow.create(this.effectiveWindowTitle, launchSize.width(), launchSize.height(), maximized);
         this.running = true;
-    }
-
-    private void centerWindow() {
-        long primaryMonitor = GLFW.glfwGetPrimaryMonitor();
-        GLFWVidMode videoMode = primaryMonitor != 0L ? GLFW.glfwGetVideoMode(primaryMonitor) : null;
-        if (videoMode != null) {
-            int x = Math.max(0, videoMode.width() - this.windowWidth) / 2;
-            int y = Math.max(0, videoMode.height() - this.windowHeight) / 2;
-            GLFW.glfwSetWindowPos(this.window, x, y);
-            this.windowX = x;
-            this.windowY = y;
-        } else {
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                var posX = stack.mallocInt(1);
-                var posY = stack.mallocInt(1);
-                GLFW.glfwGetWindowPos(this.window, posX, posY);
-                this.windowX = posX.get(0);
-                this.windowY = posY.get(0);
-            }
-        }
-    }
-
-    private void updateFramebufferFromWindow() {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            var fbw = stack.mallocInt(1);
-            var fbh = stack.mallocInt(1);
-            GLFW.glfwGetFramebufferSize(this.window, fbw, fbh);
-            this.framebufferWidth = Math.max(1, fbw.get(0));
-            this.framebufferHeight = Math.max(1, fbh.get(0));
-        }
-    }
-
-    private void updateWindowBounds() {
-        if (this.window == 0L) {
-            return;
-        }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            var width = stack.mallocInt(1);
-            var height = stack.mallocInt(1);
-            var x = stack.mallocInt(1);
-            var y = stack.mallocInt(1);
-            GLFW.glfwGetWindowSize(this.window, width, height);
-            GLFW.glfwGetWindowPos(this.window, x, y);
-            this.windowWidth = Math.max(1, width.get(0));
-            this.windowHeight = Math.max(1, height.get(0));
-            this.windowX = x.get(0);
-            this.windowY = y.get(0);
-        }
-    }
-
-    private static String readLastGlfwError() {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            var descriptionPointer = stack.mallocPointer(1);
-            int error = GLFW.glfwGetError(descriptionPointer);
-            if (error == GLFW.GLFW_NO_ERROR) {
-                return "";
-            }
-            long descriptionAddress = descriptionPointer.get(0);
-            String description = descriptionAddress == 0L ? "" : MemoryUtil.memUTF8(descriptionAddress);
-            return String.format(Locale.ROOT, "GLFW error [0x%X] %s", error, description);
-        }
-    }
-
-    private boolean isVulkanBackendRequested(ProgramArgs arguments) {
-        String forcedBackend = normalizeOptionValue(arguments.get("graphicsBackend"));
-        if (!forcedBackend.isEmpty()) {
-            return "vulkan".equals(forcedBackend);
-        }
-        String preferredBackend = "";
-        boolean startedCleanly = true;
-        for (String rawLine : readMinecraftOptions()) {
-            int separator = rawLine.indexOf(':');
-            if (separator <= 0) {
-                continue;
-            }
-            String key = rawLine.substring(0, separator).trim();
-            String value = normalizeOptionValue(rawLine.substring(separator + 1));
-            if ("preferredGraphicsBackend".equals(key)) {
-                preferredBackend = value;
-            } else if ("startedCleanly".equals(key)) {
-                startedCleanly = Boolean.parseBoolean(value);
-            }
-        }
-        return startedCleanly && "vulkan".equals(preferredBackend);
     }
 
     /**
@@ -335,17 +206,6 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         }
     }
 
-    private static String normalizeOptionValue(String raw) {
-        if (raw == null) {
-            return "";
-        }
-        String value = raw.trim();
-        if (value.length() >= 2 && ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'")))) {
-            value = value.substring(1, value.length() - 1).trim();
-        }
-        return value.toLowerCase(Locale.ROOT);
-    }
-
     private void startRenderThread() {
         this.renderThread = new Thread(this::renderLoop, "Drippy-EarlyWindow");
         this.renderThread.setDaemon(true);
@@ -353,10 +213,11 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     }
 
     /**
-     * Stops the render thread and waits until it released the GL context of the window, so the calling thread can take the context over.
+     * Stops the render thread and waits until it released the GL context of the window, so the window and its context can get destroyed or taken over.
      * The render thread only checks {@link #running} between frames, so it can need a while to stop, for example when it still loads big textures.
-     * Taking the context over while the render thread still has it makes every GL call of the new owner fail, so this waits as long as NeoForge's
-     * own early window does and shows an error instead of crashing if the render thread is stuck.
+     * On macOS, it can also wait for the main thread to update the context, so this lets SDL process its main thread work while it waits
+     * (see {@link EarlyWindowSdlWindow#pumpEvents()}). Destroying the context while the render thread still has it makes the game crash,
+     * so this waits as long as NeoForge's own early window does and shows an error instead if the render thread is stuck.
      */
     private void stopRenderThread() {
         this.running = false;
@@ -365,92 +226,68 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         if (thread == null) {
             return;
         }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RENDER_THREAD_STOP_TIMEOUT_MILLIS);
         try {
-            thread.join(RENDER_THREAD_STOP_TIMEOUT_MILLIS);
+            thread.join(RENDER_THREAD_STOP_POLL_MILLIS);
+            while (thread.isAlive() && System.nanoTime() < deadline) {
+                this.window.pumpEvents();
+                thread.join(RENDER_THREAD_STOP_POLL_MILLIS);
+            }
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         }
         if (thread.isAlive()) {
-            crash("The early loading screen seems stuck and can't hand the game window over to Minecraft.");
+            crash("The early loading screen seems stuck and can't hand over to Minecraft.");
             System.exit(1);
         }
     }
 
     private void renderLoop() {
-        // Everything has to run inside the try block, so the GL context always gets released, even if something fails. Otherwise, stopRenderThread() can't hand it over.
+        // Everything has to run inside the try block, so the GL context always gets released, even if something fails. Otherwise, the main thread can't destroy it.
         try {
-            GLFW.glfwMakeContextCurrent(this.window);
+            this.window.makeContextCurrent();
             this.renderCapabilities = GL.createCapabilities();
             GL.setCapabilities(this.renderCapabilities);
+            LOGGER.info("[DRIPPY LOADING SCREEN] Early window GL info: {} GL version {}, {}", GL11.glGetString(GL11.GL_RENDERER), GL11.glGetString(GL11.GL_VERSION), GL11.glGetString(GL11.GL_VENDOR));
             this.coreRenderer = new EarlyWindowCoreRenderer();
             this.canvas = new EarlyWindowCanvas(this.coreRenderer);
             this.frameCapture = EarlyWindowFrameCapture.createIfRequested();
-            GLFW.glfwSwapInterval(1);
             loadTextures();
             this.lastProgressSampleNanos = System.nanoTime();
 
-            while (this.running && !GLFW.glfwWindowShouldClose(this.window)) {
+            while (this.running) {
                 GL.setCapabilities(this.renderCapabilities);
                 drawFrame();
-                GLFW.glfwSwapBuffers(this.window);
+                this.window.swapBuffers();
             }
         } finally {
             cleanupRenderer();
             cleanupTextures();
             GL.setCapabilities(null);
-            GLFW.glfwMakeContextCurrent(0L);
+            this.window.releaseContext();
         }
     }
 
     @Override
-    public long takeOverGlfwWindow() {
-        return takeOverGlfwWindow(true);
+    public void stopEventPolling() {
+        if (this.window != null) {
+            this.window.stopEventPolling();
+        }
     }
 
-    private long takeOverGlfwWindow(boolean allowVulkanReplacement) {
+    /**
+     * Stops the early loading screen and destroys its window, because Minecraft has its own window.
+     * The early loading screen doesn't render on Minecraft's window, so its render backend only gets used for the fatal error screen.
+     */
+    @Override
+    public WindowState handOverToMinecraft(Supplier<Object> renderBackend) {
         stopRenderThread();
-
-        updateWindowBounds();
-        clearWindowCallbacks(this.window);
-        if (allowVulkanReplacement && this.vulkanBackendRequested) {
-            completeProgress();
-            return replaceWithVulkanWindow();
-        }
-
-        GLFW.glfwMakeContextCurrent(this.window);
-        GLFW.glfwSwapInterval(0);
         completeProgress();
-        return this.window;
-    }
-
-    private long replaceWithVulkanWindow() {
-        long oldWindow = this.window;
-        GLFW.glfwMakeContextCurrent(0L);
-        GLFW.glfwDefaultWindowHints();
-        GLFW.glfwWindowHint(GLFW.GLFW_CLIENT_API, GLFW.GLFW_NO_API);
-        GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE);
-        GLFW.glfwWindowHint(GLFW.GLFW_RESIZABLE, GLFW.GLFW_TRUE);
-        EarlyWindowOffscreenMode.prepareWindowCreation();
-
-        long replacementWindow = GLFW.glfwCreateWindow(this.windowWidth, this.windowHeight, this.effectiveWindowTitle, 0L, 0L);
-        if (replacementWindow == 0L) {
-            throw new IllegalStateException("[DRIPPY LOADING SCREEN] Failed to create Vulkan handoff window! " + readLastGlfwError());
-        }
-
-        GLFW.glfwSetWindowPos(replacementWindow, this.windowX, this.windowY);
-        boolean maximized = oldWindow != 0L && GLFW.glfwGetWindowAttrib(oldWindow, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE;
-        if (oldWindow != 0L) {
-            GLFW.glfwDestroyWindow(oldWindow);
-        }
-        // Off-screen test clients keep the handoff window hidden and windowed
-        if (!EarlyWindowOffscreenMode.isEnabled()) {
-            GLFW.glfwShowWindow(replacementWindow);
-        }
-        if (maximized && !EarlyWindowOffscreenMode.isEnabled()) {
-            GLFW.glfwMaximizeWindow(replacementWindow);
-        }
-        this.window = replacementWindow;
-        return replacementWindow;
+        this.handoverRenderBackend = renderBackend;
+        WindowState state = this.window.captureState();
+        this.window.destroy();
+        this.window = null;
+        return state;
     }
 
     @Override
@@ -477,18 +314,6 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         this.progress.complete();
     }
 
-    private void pollEvents() {
-        if (this.window != 0L) {
-            GLFW.glfwPollEvents();
-        }
-    }
-
-    private static void clearWindowCallbacks(long window) {
-        if (window != 0L) {
-            Callbacks.glfwFreeCallbacks(window);
-        }
-    }
-
     private void cleanupRenderer() {
         this.renderer.close();
         if (this.coreRenderer != null) {
@@ -506,33 +331,49 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         LOGGER.error("Early window crash: {}", message);
         // The dialog would show up on screen
         if (EarlyWindowOffscreenMode.isEnabled()) return;
-        TinyFileDialogs.tinyfd_messageBox("Drippy Loading Screen", message, "ok", "error", 1);
+        if (!SDLMessageBox.SDL_ShowSimpleMessageBox(SDLMessageBox.SDL_MESSAGEBOX_ERROR, "Drippy Loading Screen", message, 0L)) {
+            LOGGER.error("[DRIPPY LOADING SCREEN] Failed to show the early window crash dialog: {}", SDLError.SDL_GetError());
+        }
     }
 
+    /**
+     * Shows NeoForge's fatal error screen and exits the game. Before the handover, the error screen takes the early window over with
+     * NeoForge's own OpenGL backend, which needs its own context. After the handover, it renders on Minecraft's window with the render backend
+     * Minecraft handed over, like NeoForge's own early window does.
+     */
     @Override
     public void displayFatalErrorAndExit(List<ModLoadingIssue> issues, Path modsFolder, Path logFile, Path crashReportFile) {
-        long windowHandle = this.takeOverGlfwWindow(false);
-        GL.createCapabilities();
-        this.running = false;
-        ErrorDisplay.fatal(windowHandle, this.assetsDirectory, this.assetIndex, issues, modsFolder, logFile, crashReportFile);
+        ELSRenderBackend backend;
+        if (this.window != null) {
+            stopRenderThread();
+            this.window.destroyGlContext();
+            backend = GlRenderer.setupBackend(this.window.handle());
+        } else {
+            backend = (ELSRenderBackend) this.handoverRenderBackend.get();
+        }
+        ErrorDisplay.fatal(backend, this.assetsDirectory, this.assetIndex, issues, modsFolder, logFile, crashReportFile);
     }
 
     private void drawFrame() {
         processPendingWebTextures();
         long now = System.nanoTime();
         updateProgress(now);
-        boolean capturing = this.frameCapture != null && this.frameCapture.beginCaptureIfDue(this.framebufferWidth, this.framebufferHeight, now);
+        int windowWidth = this.window.width();
+        int windowHeight = this.window.height();
+        int framebufferWidth = this.window.framebufferWidth();
+        int framebufferHeight = this.window.framebufferHeight();
+        boolean capturing = this.frameCapture != null && this.frameCapture.beginCaptureIfDue(framebufferWidth, framebufferHeight, now);
 
-        GL11.glViewport(0, 0, this.framebufferWidth, this.framebufferHeight);
+        GL11.glViewport(0, 0, framebufferWidth, framebufferHeight);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         GL11.glClearColor(EarlyLoadingColors.red(this.backgroundColor), EarlyLoadingColors.green(this.backgroundColor), EarlyLoadingColors.blue(this.backgroundColor), 1.0f);
         GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
 
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        this.coreRenderer.beginFrame(this.windowWidth, this.windowHeight);
+        this.coreRenderer.beginFrame(windowWidth, windowHeight);
         this.canvas.setFrameNanos(now);
-        Viewport viewport = new Viewport(this.windowWidth, this.windowHeight, this.framebufferWidth, this.framebufferHeight, this.baseWindowWidth, this.baseWindowHeight);
+        Viewport viewport = new Viewport(windowWidth, windowHeight, framebufferWidth, framebufferHeight, this.baseWindowWidth, this.baseWindowHeight);
         this.renderer.render(this.canvas, new EarlyLoadingRenderer.Frame<>(this.options, viewport, this.textures, this.backgroundColor, this.progress, collectLoggerMessages(now), false, now));
         this.coreRenderer.endFrame();
         GL11.glDisable(GL11.GL_BLEND);

@@ -3,14 +3,15 @@ package de.keksuccino.drippyloadingscreen.earlywindow.window.offscreen;
 import net.neoforged.fml.loading.FMLLoader;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLHints;
+import org.lwjgl.sdl.SDLVideo;
 
 /**
  * Dev-only off-screen mode of the early loading window, documented in TESTING_GUIDELINES.md in the project root.
  * It is the early window version of the off-screen test client mode of the common module (OffscreenTestClient).<br>
  * When the {@value #ENV_VARIABLE} environment variable is "true" in a development launch, the early window gets created hidden and
- * without focus. NeoForge hands this window over to Minecraft, so the game window stays hidden too, even when Drippy's own mod doesn't
- * get loaded (for example because a dependency is missing). Error dialogs only get logged in this mode, because they would show up on screen.
+ * not focusable, and SDL runs the game as macOS background app. Minecraft keeps that app state after the handover, because SDL only sets it up once.
+ * Error dialogs only get logged in this mode, because they would show up on screen.
  */
 public final class EarlyWindowOffscreenMode {
 
@@ -38,22 +39,19 @@ public final class EarlyWindowOffscreenMode {
     }
 
     /**
-     * Has to get called right before GLFW gets initialized.<br>
-     * Disabling the macOS menu bar keeps GLFW from turning the game into a regular app, so it gets no Dock icon and can't get activated.
+     * Has to get called right before SDL gets initialized.<br>
+     * Running as macOS background app keeps SDL from turning the game into a regular app, so it gets no Dock icon or menu bar and can't get activated.
      */
     public static void prepareBackendInit() {
         if (!enabled) return;
-        GLFW.glfwInitHint(GLFW.GLFW_COCOA_MENUBAR, GLFW.GLFW_FALSE);
+        SDLHints.SDL_SetHint(SDLHints.SDL_HINT_MAC_BACKGROUND_APP, "1");
     }
 
     /**
-     * Has to get called after all other window hints of the early window and before it gets created.
+     * Returns the SDL window flags the early window should get created with. In this mode, it is hidden and can't get focused.
      */
-    public static void prepareWindowCreation() {
-        if (!enabled) return;
-        GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE);
-        GLFW.glfwWindowHint(GLFW.GLFW_FOCUSED, GLFW.GLFW_FALSE);
-        GLFW.glfwWindowHint(GLFW.GLFW_FOCUS_ON_SHOW, GLFW.GLFW_FALSE);
+    public static long modifyWindowFlags(long flags) {
+        return enabled ? (flags | SDLVideo.SDL_WINDOW_HIDDEN | SDLVideo.SDL_WINDOW_NOT_FOCUSABLE) : flags;
     }
 
 }
