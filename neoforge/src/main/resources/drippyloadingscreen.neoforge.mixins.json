@@ -6,6 +6,7 @@
     "client.MixinMinecraft"
   ],
   "client": [
+    "client.MixinEarlyWindowHandoff",
     "client.MixinNeoForgeCustomizationOverlayUI"
   ],
   "injectors": {
