@@ -37,9 +37,14 @@ public final class EarlyLoadingStartupProfile {
     /** Milestone times sorted ascending, for finding the next expected milestone quickly. */
     private final long[] sortedMilestoneMillis;
 
+    /**
+     * @param milestones Milestones after the total get clamped to it, because no phase can start after the start is done.
+     */
     public EarlyLoadingStartupProfile(long totalMillis, @NotNull Map<String, Long> milestones) {
         this.totalMillis = Math.max(1L, totalMillis);
-        this.milestones = Collections.unmodifiableMap(new LinkedHashMap<>(milestones));
+        Map<String, Long> clamped = new LinkedHashMap<>();
+        milestones.forEach((key, millis) -> clamped.put(key, Math.max(0L, Math.min(this.totalMillis, millis))));
+        this.milestones = Collections.unmodifiableMap(clamped);
         this.sortedMilestoneMillis = this.milestones.values().stream().mapToLong(Long::longValue).sorted().toArray();
     }
 
@@ -70,15 +75,18 @@ public final class EarlyLoadingStartupProfile {
 
     /**
      * Blends a finished game start into this profile. Phases that didn't happen in the new start get dropped, so the profile follows changes of the mod list.
+     * Phases this profile doesn't know yet keep their share of the new start, so they stay in the same spot relative to the blended total.
      */
     @NotNull
     public EarlyLoadingStartupProfile blend(@NotNull EarlyLoadingStartupProfile newStart) {
+        long blendedTotal = blend(this.totalMillis, newStart.totalMillis);
+        double newPhaseScale = blendedTotal / (double) newStart.totalMillis;
         Map<String, Long> blended = new LinkedHashMap<>();
         newStart.milestones.forEach((key, millis) -> {
             Long old = this.milestones.get(key);
-            blended.put(key, (old != null) ? blend(old, millis) : millis);
+            blended.put(key, (old != null) ? blend(old, millis) : Math.round(millis * newPhaseScale));
         });
-        return new EarlyLoadingStartupProfile(blend(this.totalMillis, newStart.totalMillis), blended);
+        return new EarlyLoadingStartupProfile(blendedTotal, blended);
     }
 
     private static long blend(long oldValue, long newValue) {

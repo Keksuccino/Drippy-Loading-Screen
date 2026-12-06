@@ -2,6 +2,7 @@ package de.keksuccino.drippyloadingscreen.earlyshared.startup;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -51,7 +52,23 @@ class EarlyLoadingStartupProfileTest {
         EarlyLoadingStartupProfile old = new EarlyLoadingStartupProfile(1000L, Map.of("a", 100L, "gone", 500L));
         EarlyLoadingStartupProfile blended = old.blend(new EarlyLoadingStartupProfile(2000L, Map.of("a", 300L, "new", 900L)));
         assertEquals(1500L, blended.totalMillis());
-        assertEquals(Map.of("a", 200L, "new", 900L), blended.milestones());
+        // "new" started at 45% of the new start, so it stays at 45% of the blended total
+        assertEquals(Map.of("a", 200L, "new", 675L), blended.milestones());
+    }
+
+    @Test
+    void newPhasesNeverLandAfterTheBlendedTotal() {
+        EarlyLoadingStartupProfile old = new EarlyLoadingStartupProfile(1000L, Map.of("a", 100L));
+        // A much slower start with a late phase the old profile doesn't know
+        EarlyLoadingStartupProfile blended = old.blend(new EarlyLoadingStartupProfile(9000L, Map.of("a", 300L, "late", 8800L)));
+        assertTrue(blended.milestoneMillis("late") < blended.totalMillis());
+    }
+
+    @Test
+    void clampsMilestonesToTheTotal() {
+        EarlyLoadingStartupProfile profile = new EarlyLoadingStartupProfile(1000L, Map.of("broken", 5000L, "negative", -3L));
+        assertEquals(1000L, profile.milestoneMillis("broken"));
+        assertEquals(0L, profile.milestoneMillis("negative"));
     }
 
 }
