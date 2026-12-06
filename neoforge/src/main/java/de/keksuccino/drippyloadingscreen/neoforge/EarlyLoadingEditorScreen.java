@@ -17,6 +17,7 @@ import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingRenderer
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingRenderer.LoggerMessage;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingTextures;
 import de.keksuccino.drippyloadingscreen.earlyshared.startup.StartupStatus;
+import de.keksuccino.drippyloadingscreen.earlyshared.util.ShortcutKeys;
 import de.keksuccino.drippyloadingscreen.neoforge.EarlyLoadingEditorCanvas.EditorTexture;
 import de.keksuccino.fancymenu.FancyMenu;
 import de.keksuccino.fancymenu.util.file.type.FileMediaType;
@@ -260,17 +261,21 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Override
     public boolean keyPressed(@NotNull KeyEvent event) {
-        if (event.hasControlDownWithQuirk() && event.key() == GLFW.GLFW_KEY_Z) {
-            if (event.hasShiftDown()) {
-                redo();
-            } else {
-                undo();
+        // Windows reports AltGr as Control and Alt, so shortcuts ignore key presses with Alt to not fire while typing characters with AltGr
+        if (event.hasControlDownWithQuirk() && !event.hasAltDown()) {
+            int shortcutKey = ShortcutKeys.resolve(event.key(), GLFW.glfwGetKeyName(event.key(), event.scancode()));
+            if (shortcutKey == GLFW.GLFW_KEY_Z) {
+                if (event.hasShiftDown()) {
+                    redo();
+                } else {
+                    undo();
+                }
+                return true;
             }
-            return true;
-        }
-        if (event.hasControlDownWithQuirk() && event.key() == GLFW.GLFW_KEY_Y) {
-            redo();
-            return true;
+            if (shortcutKey == GLFW.GLFW_KEY_Y) {
+                redo();
+                return true;
+            }
         }
         if (this.selectedElement != null && this.activeMove == null && this.activeResize == null) {
             int distance = event.hasShiftDown() ? LARGE_NUDGE : 1;
