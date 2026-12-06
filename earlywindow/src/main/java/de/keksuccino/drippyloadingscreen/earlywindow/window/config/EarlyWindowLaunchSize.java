@@ -8,16 +8,12 @@ package de.keksuccino.drippyloadingscreen.earlywindow.window.config;
  *     <li>The window gets maximized when the {@code --earlywindow.maximized} program argument is passed or {@code earlyWindowMaximized} is enabled in {@code fml.toml}.</li>
  *     <li>Drippy's own early loading window size options force a size, so they win over both the program arguments and {@code fml.toml}.</li>
  * </ul>
- * The reference size is the size the early loading layout is laid out for. It never follows the program arguments, so the layout scales the same way
- * for every launcher resolution, just like it does when the window gets resized or maximized.
  *
  * @param width the width the window opens with
  * @param height the height the window opens with
- * @param referenceWidth the width the early loading layout is laid out for
- * @param referenceHeight the height the early loading layout is laid out for
  * @param maximized whether the window gets maximized after opening
  */
-public record EarlyWindowLaunchSize(int width, int height, int referenceWidth, int referenceHeight, boolean maximized) {
+public record EarlyWindowLaunchSize(int width, int height, boolean maximized) {
 
     private static final String WIDTH_ARGUMENT = "--width";
     private static final String HEIGHT_ARGUMENT = "--height";
@@ -76,11 +72,9 @@ public record EarlyWindowLaunchSize(int width, int height, int referenceWidth, i
                 }
             }
         }
-        int referenceWidth = (widthOverride > 0) ? widthOverride : Math.max(1, configuredWidth);
-        int referenceHeight = (heightOverride > 0) ? heightOverride : Math.max(1, configuredHeight);
-        int width = (widthOverride <= 0 && argumentWidth > 0) ? argumentWidth : referenceWidth;
-        int height = (heightOverride <= 0 && argumentHeight > 0) ? argumentHeight : referenceHeight;
-        return new EarlyWindowLaunchSize(width, height, referenceWidth, referenceHeight, configuredMaximized || argumentMaximized);
+        int width = (widthOverride > 0) ? widthOverride : ((argumentWidth > 0) ? argumentWidth : Math.max(1, configuredWidth));
+        int height = (heightOverride > 0) ? heightOverride : ((argumentHeight > 0) ? argumentHeight : Math.max(1, configuredHeight));
+        return new EarlyWindowLaunchSize(width, height, configuredMaximized || argumentMaximized);
     }
 
     private static int parsePositiveInt(String raw) {

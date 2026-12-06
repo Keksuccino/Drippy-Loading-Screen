@@ -44,6 +44,7 @@ dependencies {
     compileOnly "org.lwjgl:lwjgl-stb:${lwjglVersion}"
     compileOnly "org.lwjgl:lwjgl-jemalloc:${lwjglVersion}"
     compileOnly "org.lwjgl:lwjgl-tinyfd:${lwjglVersion}"
+    compileOnly "org.jetbrains:annotations:24.1.0"
     implementation "com.github.Keksuccino:japng:0.5.3"
     implementation project(":earlyshared")
 

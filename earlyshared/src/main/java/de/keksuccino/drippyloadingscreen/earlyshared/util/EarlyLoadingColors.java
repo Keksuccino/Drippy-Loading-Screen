@@ -70,14 +70,6 @@ public final class EarlyLoadingColors {
         return (alpha << 24) | (color & 0x00FFFFFF);
     }
 
-    /** Multiplies the RGB channels of the color with the given factor. */
-    public static int scaleBrightness(int color, float factor) {
-        int r = Math.min(255, Math.round(((color >> 16) & 0xFF) * factor));
-        int g = Math.min(255, Math.round(((color >> 8) & 0xFF) * factor));
-        int b = Math.min(255, Math.round((color & 0xFF) * factor));
-        return (color & 0xFF000000) | (r << 16) | (g << 8) | b;
-    }
-
     public static float alpha(int color) {
         return ((color >>> 24) & 0xFF) / 255.0f;
     }

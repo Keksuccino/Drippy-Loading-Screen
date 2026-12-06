@@ -3,53 +3,44 @@ package de.keksuccino.drippyloadingscreen.earlyshared.render;
 import de.keksuccino.drippyloadingscreen.earlyshared.indicator.UsageIndicatorType;
 import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingOptions;
 import de.keksuccino.drippyloadingscreen.earlyshared.options.WatermarkCorner;
-import de.keksuccino.drippyloadingscreen.earlyshared.util.EarlyLoadingMath;
+import de.keksuccino.drippyloadingscreen.earlyshared.util.EarlyLoadingGuiScale;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import java.util.EnumMap;
 
 /**
- * Where every element of the early window goes, in canvas units. The early window and the editor preview both use this layout, so the preview
+ * Where every element of the early window goes, in GUI pixels. The early window and the editor preview both use this layout, so the preview
  * always matches the real early window.<br><br>
  *
- * Offsets and sizes of the options scale with the UI scale, which is the window size relative to the reference size the layout got made for.
+ * Everything is laid out in whole GUI pixels with Minecraft's GUI scale, like Minecraft's own screens. Logo and progress bar default to the exact
+ * math of Minecraft's loading screen ({@code LoadingOverlay}), so they don't move when Minecraft's loading screen takes over.
  * The placement methods turn an element rectangle back into option values, for moving and resizing elements in the editor.
  */
 public final class EarlyLoadingLayout {
 
-    /** The logo is anchored at this fraction of the window height. */
-    static final float LOGO_BASELINE = 0.35f;
-    static final float BAR_SPACING_BELOW_LOGO = 32.0f;
-    static final float BAR_SPACING_WITHOUT_LOGO = 20.0f;
-    static final float BAR_MIN_EDGE_DISTANCE = 10.0f;
-    /** Base size of texts. STB Easy Font is very small, so it needs to get scaled up a bit. */
-    static final float TEXT_BASE_SCALE = 1.35f;
-    static final float TEXT_MIN_UI_SCALE = 0.75f;
-    static final float TEXT_SPACING = 3.0f;
-    static final float LOGGER_LINE_HEIGHT = 12.0f;
-    static final float LOGGER_MARGIN = 10.0f;
+    /** The vertical center of Minecraft's progress bar, as share of the window height. */
+    static final double VANILLA_BAR_CENTER = 0.8325;
+    static final int VANILLA_BAR_HEIGHT = 10;
+    /** Width to height of Minecraft's Mojang Studios logo. */
+    static final float VANILLA_LOGO_ASPECT_RATIO = 4.0f;
+    static final int TEXT_SPACING = 2;
+    static final int LOGGER_MARGIN = 4;
     static final int LOGGER_MAX_VISIBLE_LINES = 6;
     /** Size of watermarks without an image and without a configured size, so the editor can still show them. */
-    static final int WATERMARK_PLACEHOLDER_SIZE = 128;
+    static final int WATERMARK_PLACEHOLDER_SIZE = 64;
 
     private final EarlyLoadingOptions options;
-    private final float width;
-    private final float height;
-    private final float uiScale;
-    private final float pixelScale;
+    private final int width;
+    private final int height;
+    private final int guiScale;
     @Nullable
     private final Rect background;
     private final Rect logo;
-    private final boolean logoShown;
     private final Rect bar;
-    private final float barDefaultY;
     private final EnumMap<WatermarkCorner, Rect> watermarks = new EnumMap<>(WatermarkCorner.class);
     private final EnumMap<UsageIndicatorType, Rect> usageIndicators = new EnumMap<>(UsageIndicatorType.class);
-    private final float textScale;
-    private final float loggerTextScale;
-    private final float loggerLineHeight;
-    private final float loggerX;
-    private final float loggerBottom;
+    private final int loggerX;
+    private final int loggerBottom;
     // Text bounds depend on the font, so the renderer fills them in while drawing
     @Nullable
     Rect barText;
@@ -59,39 +50,48 @@ public final class EarlyLoadingLayout {
 
     EarlyLoadingLayout(@NotNull EarlyLoadingOptions options, @NotNull Viewport viewport, @NotNull EarlyLoadingTextures<?> textures) {
         this.options = options;
-        this.width = Math.max(1.0f, viewport.width());
-        this.height = Math.max(1.0f, viewport.height());
-        this.uiScale = viewport.uiScale();
-        this.pixelScale = viewport.pixelScale();
-        this.textScale = TEXT_BASE_SCALE * Math.max(TEXT_MIN_UI_SCALE, this.uiScale);
+        this.width = Math.max(1, viewport.width());
+        this.height = Math.max(1, viewport.height());
+        this.guiScale = Math.max(1, viewport.guiScale());
         this.background = computeBackground(textures.background());
-
-        EarlyLoadingOptions.ImageOptions logoOptions = options.logo();
-        EarlyLoadingCanvas.Texture logoTexture = textures.logo();
-        this.logo = computeLogo(logoOptions, logoTexture);
-        this.logoShown = !logoOptions.hidden() && (logoTexture != null);
-        // Without a visible logo, the bar is placed relative to the center of the window, shifted by the logo offset
-        float logoBottom = this.logoShown ? this.logo.bottom() : this.height / 2.0f + logoOptions.offsetY() * this.uiScale;
-        this.barDefaultY = (logoBottom > 0.0f) ? logoBottom + BAR_SPACING_BELOW_LOGO * this.uiScale : this.height / 2.0f + BAR_SPACING_WITHOUT_LOGO * this.uiScale;
+        this.logo = computeLogo(options.logo(), textures.logo(), textures.isBundledMojangLogo());
         this.bar = computeBar(options.bar());
-
         for (WatermarkCorner corner : WatermarkCorner.values()) {
             this.watermarks.put(corner, computeWatermark(corner, options.watermark(corner), textures.watermark(corner)));
         }
         for (UsageIndicatorType type : UsageIndicatorType.values()) {
             EarlyLoadingOptions.UsageIndicatorOptions indicator = options.usageIndicator(type);
-            float indicatorWidth = Math.max(1.0f, indicator.width() * this.uiScale);
-            float indicatorHeight = Math.max(1.0f, indicator.height() * this.uiScale);
             // Indicators are anchored at the top center of the window
-            this.usageIndicators.put(type, new Rect((this.width - indicatorWidth) / 2.0f + indicator.offsetX() * this.uiScale, indicator.offsetY() * this.uiScale, indicatorWidth, indicatorHeight));
+            this.usageIndicators.put(type, new Rect(this.width / 2 + indicator.offsetX() - indicator.width() / 2, indicator.offsetY(), indicator.width(), indicator.height()));
         }
-
-        this.loggerTextScale = this.textScale;
-        this.loggerLineHeight = LOGGER_LINE_HEIGHT * this.loggerTextScale;
-        float loggerMargin = LOGGER_MARGIN * this.loggerTextScale;
         // The logger is anchored at the bottom left corner of the window and grows upwards
-        this.loggerX = loggerMargin + options.logger().offsetX() * this.uiScale;
-        this.loggerBottom = this.height - loggerMargin + options.logger().offsetY() * this.uiScale;
+        this.loggerX = LOGGER_MARGIN + options.logger().offsetX();
+        this.loggerBottom = this.height - LOGGER_MARGIN + options.logger().offsetY();
+    }
+
+    /**
+     * Where Minecraft's loading screen draws its Mojang Studios logo, the same math as {@code LoadingOverlay#extractRenderState}.
+     */
+    @NotNull
+    public static Rect vanillaLogo(int guiWidth, int guiHeight) {
+        double logoHeight = Math.min(guiWidth * 0.75, guiHeight) * 0.25;
+        int halfHeight = (int) (logoHeight * 0.5);
+        int halfWidth = (int) (logoHeight * VANILLA_LOGO_ASPECT_RATIO * 0.5);
+        return new Rect(guiWidth / 2 - halfWidth, guiHeight / 2 - halfHeight, halfWidth * 2, (int) logoHeight);
+    }
+
+    /**
+     * Where Minecraft's loading screen draws its progress bar: as wide as the logo, 10 pixels high, centered at 83.25% of the window height.
+     */
+    @NotNull
+    public static Rect vanillaBar(int guiWidth, int guiHeight) {
+        Rect logo = vanillaLogo(guiWidth, guiHeight);
+        return new Rect(guiWidth / 2 - (int) logo.width() / 2, vanillaBarCenterY(guiHeight) - VANILLA_BAR_HEIGHT / 2, logo.width(), VANILLA_BAR_HEIGHT);
+    }
+
+    /** The vertical center of Minecraft's progress bar, in GUI pixels. Other bars get centered on it too. */
+    public static int vanillaBarCenterY(int guiHeight) {
+        return (int) (guiHeight * VANILLA_BAR_CENTER);
     }
 
     @Nullable
@@ -100,45 +100,59 @@ public final class EarlyLoadingLayout {
             return null;
         }
         if (!this.options.backgroundPreserveAspectRatio() || texture.width() <= 0 || texture.height() <= 0) {
-            return new Rect(0.0f, 0.0f, this.width, this.height);
+            return new Rect(0, 0, this.width, this.height);
         }
         // Covers the whole window and crops what doesn't fit
         float textureRatio = (float) texture.width() / texture.height();
-        if (this.width / this.height > textureRatio) {
-            float drawHeight = this.width / textureRatio;
-            return new Rect(0.0f, (this.height - drawHeight) / 2.0f, this.width, drawHeight);
+        if ((float) this.width / this.height > textureRatio) {
+            int drawHeight = Math.round(this.width / textureRatio);
+            return new Rect(0, (this.height - drawHeight) / 2, this.width, drawHeight);
         }
-        float drawWidth = this.height * textureRatio;
-        return new Rect((this.width - drawWidth) / 2.0f, 0.0f, drawWidth, this.height);
+        int drawWidth = Math.round(this.height * textureRatio);
+        return new Rect((this.width - drawWidth) / 2, 0, drawWidth, this.height);
     }
 
-    private Rect computeLogo(EarlyLoadingOptions.ImageOptions logo, @Nullable EarlyLoadingCanvas.Texture texture) {
-        float baseWidth = (logo.width() > 0) ? logo.width() : ((texture != null) ? texture.width() : 0);
-        float baseHeight = (logo.height() > 0) ? logo.height() : ((texture != null) ? texture.height() : 0);
-        float logoWidth = Math.max(1.0f, baseWidth * this.uiScale);
-        float logoHeight = Math.max(1.0f, baseHeight * this.uiScale);
-        return new Rect((this.width - logoWidth) / 2.0f + logo.offsetX() * this.uiScale, this.height * LOGO_BASELINE + logo.offsetY() * this.uiScale, logoWidth, logoHeight);
+    private Rect computeLogo(EarlyLoadingOptions.ImageOptions logo, @Nullable EarlyLoadingCanvas.Texture texture, boolean bundledMojangLogo) {
+        Rect vanilla = vanillaLogo(this.width, this.height);
+        float aspectRatio = (texture == null || bundledMojangLogo || texture.width() <= 0 || texture.height() <= 0) ? VANILLA_LOGO_ASPECT_RATIO : (float) texture.width() / texture.height();
+        int logoWidth;
+        int logoHeight;
+        if (logo.width() > 0 && logo.height() > 0) {
+            logoWidth = logo.width();
+            logoHeight = logo.height();
+        } else if (logo.width() > 0) {
+            logoWidth = logo.width();
+            logoHeight = Math.max(1, Math.round(logoWidth / aspectRatio));
+        } else if (logo.height() > 0) {
+            logoHeight = logo.height();
+            logoWidth = Math.max(1, Math.round(logoHeight * aspectRatio));
+        } else if (aspectRatio == VANILLA_LOGO_ASPECT_RATIO) {
+            logoWidth = (int) vanilla.width();
+            logoHeight = (int) vanilla.height();
+        } else if (aspectRatio > vanilla.width() / vanilla.height()) {
+            // Other logos fit into the area of Minecraft's logo
+            logoWidth = (int) vanilla.width();
+            logoHeight = Math.max(1, Math.round(logoWidth / aspectRatio));
+        } else {
+            logoHeight = (int) vanilla.height();
+            logoWidth = Math.max(1, Math.round(logoHeight * aspectRatio));
+        }
+        return new Rect(this.width / 2 + logo.offsetX() - logoWidth / 2, this.height / 2 + logo.offsetY() - logoHeight / 2, logoWidth, logoHeight);
     }
 
     private Rect computeBar(EarlyLoadingOptions.BarOptions bar) {
-        float minWidth = EarlyLoadingOptions.MIN_BAR_WIDTH * this.uiScale;
-        float minHeight = EarlyLoadingOptions.MIN_BAR_HEIGHT * this.uiScale;
-        float barWidth = Math.max(minWidth, Math.min(bar.width() * this.uiScale, Math.max(minWidth, this.width - 40.0f)));
-        float barHeight = Math.max(minHeight, Math.min(bar.height() * this.uiScale, Math.max(minHeight, this.height / 6.0f)));
-        // The bar always stays a bit away from the window edges
-        float edgeDistance = BAR_MIN_EDGE_DISTANCE * this.uiScale;
-        float x = EarlyLoadingMath.clamp((this.width - barWidth) / 2.0f + bar.offsetX() * this.uiScale, edgeDistance, Math.max(edgeDistance, this.width - barWidth - edgeDistance));
-        float y = EarlyLoadingMath.clamp(this.barDefaultY + bar.offsetY() * this.uiScale, edgeDistance, Math.max(edgeDistance, this.height - barHeight - edgeDistance));
-        return new Rect(x, y, barWidth, barHeight);
+        int barWidth = (bar.width() > 0) ? bar.width() : (int) vanillaLogo(this.width, this.height).width();
+        int barHeight = (bar.height() > 0) ? bar.height() : VANILLA_BAR_HEIGHT;
+        return new Rect(this.width / 2 + bar.offsetX() - barWidth / 2, vanillaBarCenterY(this.height) + bar.offsetY() - barHeight / 2, barWidth, barHeight);
     }
 
     private Rect computeWatermark(WatermarkCorner corner, EarlyLoadingOptions.ImageOptions watermark, @Nullable EarlyLoadingCanvas.Texture texture) {
         int fallbackWidth = (texture != null && texture.width() > 0) ? texture.width() : WATERMARK_PLACEHOLDER_SIZE;
         int fallbackHeight = (texture != null && texture.height() > 0) ? texture.height() : WATERMARK_PLACEHOLDER_SIZE;
-        float watermarkWidth = Math.max(1.0f, ((watermark.width() > 0) ? watermark.width() : fallbackWidth) * this.uiScale);
-        float watermarkHeight = Math.max(1.0f, ((watermark.height() > 0) ? watermark.height() : fallbackHeight) * this.uiScale);
-        float x = (corner.isRight() ? this.width - watermarkWidth : 0.0f) + watermark.offsetX() * this.uiScale;
-        float y = (corner.isBottom() ? this.height - watermarkHeight : 0.0f) + watermark.offsetY() * this.uiScale;
+        int watermarkWidth = (watermark.width() > 0) ? watermark.width() : fallbackWidth;
+        int watermarkHeight = (watermark.height() > 0) ? watermark.height() : fallbackHeight;
+        int x = (corner.isRight() ? this.width - watermarkWidth : 0) + watermark.offsetX();
+        int y = (corner.isBottom() ? this.height - watermarkHeight : 0) + watermark.offsetY();
         return new Rect(x, y, watermarkWidth, watermarkHeight);
     }
 
@@ -148,22 +162,19 @@ public final class EarlyLoadingLayout {
         return this.options;
     }
 
-    public float width() {
+    /** Width of the window in GUI pixels. */
+    public int width() {
         return this.width;
     }
 
-    public float height() {
+    /** Height of the window in GUI pixels. */
+    public int height() {
         return this.height;
     }
 
-    /** The size of the window relative to the reference size the layout got made for. */
-    public float uiScale() {
-        return this.uiScale;
-    }
-
-    /** The size of a pixel of Minecraft's GUI at the current window size, in canvas units. Used for the thickness of the Vanilla-like bar frame. */
-    public float pixelScale() {
-        return this.pixelScale;
+    /** Minecraft's GUI scale for the window: the size of a GUI pixel in physical pixels. */
+    public int guiScale() {
+        return this.guiScale;
     }
 
     /** Where the background image gets drawn, or {@code null} if there is no background image. Can be bigger than the window. */
@@ -176,11 +187,6 @@ public final class EarlyLoadingLayout {
     @NotNull
     public Rect logo() {
         return this.logo;
-    }
-
-    /** If the logo is visible in the early window. The progress bar gets placed differently without a visible logo. */
-    public boolean isLogoShown() {
-        return this.logoShown;
     }
 
     @NotNull
@@ -218,65 +224,66 @@ public final class EarlyLoadingLayout {
         return this.logger;
     }
 
-    /** The scale of texts below bars, before the text scale of the element gets applied. */
-    float textScale() {
-        return this.textScale;
-    }
-
-    float loggerTextScale() {
-        return this.loggerTextScale;
-    }
-
-    float loggerLineHeight() {
-        return this.loggerLineHeight;
-    }
-
-    float loggerX() {
+    int loggerX() {
         return this.loggerX;
     }
 
-    float loggerBottom() {
+    int loggerBottom() {
         return this.loggerBottom;
+    }
+
+    /**
+     * The scale texts get drawn with. Font pixels always cover whole physical pixels, so texts stay as crisp and blocky as Minecraft's own.
+     *
+     * @param textScale The text scale of the element.
+     */
+    float textScale(float textScale) {
+        return Math.max(1, Math.round(textScale * this.guiScale)) / (float) this.guiScale;
+    }
+
+    /** Rounds the GUI coordinate to the nearest physical pixel. */
+    float snap(float value) {
+        return Math.round(value * this.guiScale) / (float) this.guiScale;
     }
 
     @NotNull
     public Placement logoPlacement(@NotNull Rect rect) {
-        return new Placement(Math.max(1, unscale(rect.width())), Math.max(1, unscale(rect.height())),
-                unscale(rect.x() - (this.width - rect.width()) / 2.0f), unscale(rect.y() - this.height * LOGO_BASELINE));
+        int logoWidth = Math.max(1, Math.round(rect.width()));
+        int logoHeight = Math.max(1, Math.round(rect.height()));
+        return new Placement(logoWidth, logoHeight, Math.round(rect.x()) - this.width / 2 + logoWidth / 2, Math.round(rect.y()) - this.height / 2 + logoHeight / 2);
     }
 
     @NotNull
     public Placement barPlacement(@NotNull Rect rect) {
-        return new Placement(Math.max(EarlyLoadingOptions.MIN_BAR_WIDTH, unscale(rect.width())), Math.max(EarlyLoadingOptions.MIN_BAR_HEIGHT, unscale(rect.height())),
-                unscale(rect.x() - (this.width - rect.width()) / 2.0f), unscale(rect.y() - this.barDefaultY));
+        int barWidth = Math.max(EarlyLoadingOptions.MIN_BAR_WIDTH, Math.round(rect.width()));
+        int barHeight = Math.max(EarlyLoadingOptions.MIN_BAR_HEIGHT, Math.round(rect.height()));
+        return new Placement(barWidth, barHeight, Math.round(rect.x()) - this.width / 2 + barWidth / 2, Math.round(rect.y()) - vanillaBarCenterY(this.height) + barHeight / 2);
     }
 
     @NotNull
     public Placement watermarkPlacement(@NotNull WatermarkCorner corner, @NotNull Rect rect) {
-        float anchorX = corner.isRight() ? this.width - rect.width() : 0.0f;
-        float anchorY = corner.isBottom() ? this.height - rect.height() : 0.0f;
-        return new Placement(Math.max(1, unscale(rect.width())), Math.max(1, unscale(rect.height())), unscale(rect.x() - anchorX), unscale(rect.y() - anchorY));
+        int watermarkWidth = Math.max(1, Math.round(rect.width()));
+        int watermarkHeight = Math.max(1, Math.round(rect.height()));
+        int anchorX = corner.isRight() ? this.width - watermarkWidth : 0;
+        int anchorY = corner.isBottom() ? this.height - watermarkHeight : 0;
+        return new Placement(watermarkWidth, watermarkHeight, Math.round(rect.x()) - anchorX, Math.round(rect.y()) - anchorY);
     }
 
     @NotNull
     public Placement usageIndicatorPlacement(@NotNull Rect rect) {
-        return new Placement(Math.max(EarlyLoadingOptions.MIN_INDICATOR_WIDTH, unscale(rect.width())), Math.max(EarlyLoadingOptions.MIN_INDICATOR_HEIGHT, unscale(rect.height())),
-                unscale(rect.x() - (this.width - rect.width()) / 2.0f), unscale(rect.y()));
+        int indicatorWidth = Math.max(EarlyLoadingOptions.MIN_INDICATOR_WIDTH, Math.round(rect.width()));
+        int indicatorHeight = Math.max(EarlyLoadingOptions.MIN_INDICATOR_HEIGHT, Math.round(rect.height()));
+        return new Placement(indicatorWidth, indicatorHeight, Math.round(rect.x()) - this.width / 2 + indicatorWidth / 2, Math.round(rect.y()));
     }
 
     /** The logger has no size options, so only the offsets of the placement matter. */
     @NotNull
     public Placement loggerPlacement(@NotNull Rect rect) {
-        float margin = LOGGER_MARGIN * this.loggerTextScale;
-        return new Placement(0, 0, unscale(rect.x() - margin), unscale(rect.bottom() - (this.height - margin)));
-    }
-
-    private int unscale(float value) {
-        return Math.round(value / this.uiScale);
+        return new Placement(0, 0, Math.round(rect.x()) - LOGGER_MARGIN, Math.round(rect.bottom()) - (this.height - LOGGER_MARGIN));
     }
 
     /**
-     * A rectangle in canvas units.
+     * A rectangle in GUI pixels.
      */
     public record Rect(float x, float y, float width, float height) {
 
@@ -286,6 +293,14 @@ public final class EarlyLoadingLayout {
 
         public float bottom() {
             return this.y + this.height;
+        }
+
+        public float centerX() {
+            return this.x + this.width / 2.0f;
+        }
+
+        public float centerY() {
+            return this.y + this.height / 2.0f;
         }
 
         public boolean contains(double px, double py) {
@@ -301,32 +316,18 @@ public final class EarlyLoadingLayout {
     }
 
     /**
-     * The area the early window renders to.
+     * The area the early window renders to, in GUI pixels.
      *
-     * @param width Width of the canvas in canvas units.
-     * @param framebufferWidth Width of the canvas in actual pixels. Differs from the canvas width on screens with display scaling.
-     * @param referenceWidth Width of the window the layout got made for. The layout scales with the window, relative to this size.
+     * @param guiScale Minecraft's GUI scale: the size of a GUI pixel in physical pixels.
      */
-    public record Viewport(float width, float height, int framebufferWidth, int framebufferHeight, float referenceWidth, float referenceHeight) {
-
-        /** The size of the window relative to the reference size. */
-        public float uiScale() {
-            float scale = Math.min(this.width / Math.max(1.0f, this.referenceWidth), this.height / Math.max(1.0f, this.referenceHeight));
-            return Math.max(0.1f, scale);
-        }
+    public record Viewport(int width, int height, int guiScale) {
 
         /**
-         * The size of a pixel of Minecraft's GUI in canvas units. Minecraft picks the biggest GUI scale that still fits at least 320x240 GUI pixels
-         * into the window, so this does the same.
+         * The viewport of a framebuffer, sized in GUI pixels like Minecraft does it.
          */
-        public float pixelScale() {
-            int safeWidth = Math.max(1, this.framebufferWidth);
-            int safeHeight = Math.max(1, this.framebufferHeight);
-            int guiScale = 1;
-            while (guiScale < 8 && safeWidth / (guiScale + 1) >= 320 && safeHeight / (guiScale + 1) >= 240) {
-                guiScale++;
-            }
-            return guiScale * (Math.max(1.0f, this.width) / safeWidth);
+        @NotNull
+        public static Viewport ofFramebuffer(int framebufferWidth, int framebufferHeight, int guiScale) {
+            return new Viewport(EarlyLoadingGuiScale.scaledSize(framebufferWidth, guiScale), EarlyLoadingGuiScale.scaledSize(framebufferHeight, guiScale), guiScale);
         }
 
     }

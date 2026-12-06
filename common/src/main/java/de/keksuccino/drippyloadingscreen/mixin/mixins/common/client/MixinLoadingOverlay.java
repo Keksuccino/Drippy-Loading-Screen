@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
 import de.keksuccino.drippyloadingscreen.GameStartupLoadingState;
+import de.keksuccino.drippyloadingscreen.platform.Services;
 import de.keksuccino.drippyloadingscreen.customization.DrippyOverlayScreen;
 import de.keksuccino.drippyloadingscreen.mixin.MixinCache;
 import de.keksuccino.fancymenu.customization.ScreenCustomization;
@@ -62,6 +63,9 @@ public class MixinLoadingOverlay {
     private void afterConstructDrippy(Minecraft mc, ReloadInstance reload, Consumer<?> consumer, boolean b, CallbackInfo info) {
 
         GameStartupLoadingState.INSTANCE.onLoadingScreenCreated();
+        if (GameStartupLoadingState.INSTANCE.isStartupLoadingScreenOpen()) {
+            Services.COMPAT.finishEarlyLoadingScreen();
+        }
 
         this.setNewOverlayScreenDrippy();
         this.lastScreenWidthDrippy = Minecraft.getInstance().getWindow().getGuiScaledWidth();

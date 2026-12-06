@@ -3,6 +3,7 @@ package de.keksuccino.drippyloadingscreen.earlyshared.util;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.keksuccino.drippyloadingscreen.earlyshared.startup.StartupStatus;
 import org.junit.jupiter.api.Test;
 
 class EarlyLoadingTextTest {
@@ -32,12 +33,28 @@ class EarlyLoadingTextTest {
 
     @Test
     void replacesTheProgressPlaceholder() {
-        assertEquals("43%", EarlyLoadingText.formatProgressText("{progress}%", 0.426f));
-        assertEquals("100 / 100", EarlyLoadingText.formatProgressText("{progress} / {progress}", 1.0f));
-        assertEquals("0%", EarlyLoadingText.formatProgressText("{progress}%", -0.5f));
-        assertEquals("100%", EarlyLoadingText.formatProgressText("{progress}%", 7.0f));
-        assertEquals("Loading", EarlyLoadingText.formatProgressText("Loading", 0.5f));
-        assertEquals("", EarlyLoadingText.formatProgressText(null, 0.5f));
+        assertEquals("43%", EarlyLoadingText.formatProgressText("{progress}%", 0.426f, StartupStatus.UNKNOWN));
+        assertEquals("100 / 100", EarlyLoadingText.formatProgressText("{progress} / {progress}", 1.0f, StartupStatus.UNKNOWN));
+        assertEquals("0%", EarlyLoadingText.formatProgressText("{progress}%", -0.5f, StartupStatus.UNKNOWN));
+        assertEquals("100%", EarlyLoadingText.formatProgressText("{progress}%", 7.0f, StartupStatus.UNKNOWN));
+        assertEquals("Loading", EarlyLoadingText.formatProgressText("Loading", 0.5f, StartupStatus.UNKNOWN));
+        assertEquals("", EarlyLoadingText.formatProgressText(null, 0.5f, StartupStatus.UNKNOWN));
+    }
+
+    @Test
+    void replacesThePlaceholdersOfTheLoadingPhase() {
+        StartupStatus status = new StartupStatus(0.3f, "Mod Construction", 12, 40, 9);
+        assertEquals("Mod Construction 12/40 9s", EarlyLoadingText.formatProgressText("{phase} {step}/{steps} {eta}", 0.3f, status));
+        assertEquals("? ?/? ?", EarlyLoadingText.formatProgressText("{phase} {step}/{steps} {eta}", 0.3f, StartupStatus.UNKNOWN), "unknown values");
+    }
+
+    @Test
+    void formatsTheRemainingTime() {
+        assertEquals("?", EarlyLoadingText.formatEta(-1));
+        assertEquals("0s", EarlyLoadingText.formatEta(0));
+        assertEquals("59s", EarlyLoadingText.formatEta(59));
+        assertEquals("1m 00s", EarlyLoadingText.formatEta(60));
+        assertEquals("12m 05s", EarlyLoadingText.formatEta(725));
     }
 
     @Test

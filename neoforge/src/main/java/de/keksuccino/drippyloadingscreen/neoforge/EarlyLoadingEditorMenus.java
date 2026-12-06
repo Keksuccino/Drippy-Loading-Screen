@@ -4,7 +4,9 @@ import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
 import de.keksuccino.drippyloadingscreen.Options;
 import de.keksuccino.drippyloadingscreen.earlyshared.indicator.UsageIndicatorType;
 import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingOptions;
+import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingSettings;
 import de.keksuccino.drippyloadingscreen.earlyshared.options.WatermarkCorner;
+import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingLayout;
 import de.keksuccino.drippyloadingscreen.earlyshared.util.EarlyLoadingColors;
 import de.keksuccino.drippyloadingscreen.neoforge.EarlyLoadingEditorCanvas.EditorTexture;
 import de.keksuccino.fancymenu.util.cycle.CommonCycles;
@@ -19,6 +21,7 @@ import de.keksuccino.fancymenu.util.rendering.ui.UIBase;
 import de.keksuccino.fancymenu.util.rendering.ui.contextmenu.v2.ContextMenu;
 import de.keksuccino.fancymenu.util.rendering.ui.contextmenu.v2.ContextMenuUtils;
 import de.keksuccino.fancymenu.util.rendering.ui.dialog.Dialogs;
+import de.keksuccino.fancymenu.util.rendering.ui.dialog.message.MessageDialogStyle;
 import de.keksuccino.fancymenu.util.rendering.ui.icon.MaterialIcons;
 import de.keksuccino.fancymenu.util.rendering.ui.pipwindow.PiPWindow;
 import de.keksuccino.fancymenu.util.rendering.ui.pipwindow.PiPWindowHandler;
@@ -37,6 +40,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Builds the context menus of {@link EarlyLoadingEditorScreen}, which configure the elements of the early loading screen.
@@ -82,6 +86,28 @@ final class EarlyLoadingEditorMenus {
         addIntegerInputEntry(windowSizeMenu, "background_window_height", Component.translatable(KEY_PREFIX + "common.height"), options.earlyLoadingWindowHeight);
         addStringInputEntry(menu, "background_window_title", Component.translatable(KEY_PREFIX + "background.window_title"), options.earlyLoadingWindowTitle);
 
+        menu.addSeparatorEntry("separator_before_undo");
+
+        menu.addClickableEntry("undo", Component.translatable("fancymenu.editor.edit.undo"), (contextMenu, entry) -> this.editor.undo())
+                .addIsActiveSupplier((contextMenu, entry) -> this.editor.canUndo())
+                .setShortcutTextSupplier((contextMenu, entry) -> Component.translatable("fancymenu.editor.shortcuts.undo"))
+                .setIcon(MaterialIcons.UNDO);
+        menu.addClickableEntry("redo", Component.translatable("fancymenu.editor.edit.redo"), (contextMenu, entry) -> this.editor.redo())
+                .addIsActiveSupplier((contextMenu, entry) -> this.editor.canRedo())
+                .setShortcutTextSupplier((contextMenu, entry) -> Component.translatable("fancymenu.editor.shortcuts.redo"))
+                .setIcon(MaterialIcons.REDO);
+
+        menu.addSeparatorEntry("separator_before_reset_all");
+
+        menu.addClickableEntry("reset_all", Component.translatable(KEY_PREFIX + "background.reset_all"), (contextMenu, entry) -> {
+            contextMenu.closeMenuChain();
+            Dialogs.openMessageWithCallback(Component.translatable(KEY_PREFIX + "background.reset_all.confirm"), MessageDialogStyle.WARNING, confirmed -> {
+                if (confirmed) {
+                    this.editor.resetAllOptions();
+                }
+            });
+        }).setIcon(MaterialIcons.RESTART_ALT);
+
         return menu;
 
     }
@@ -95,7 +121,12 @@ final class EarlyLoadingEditorMenus {
 
         menu.addSeparatorEntry("separator_after_image");
 
-        addSizeAndOffsetEntries(menu, "logo", KEY_PREFIX + "logo.size", KEY_PREFIX + "logo.offset", logo.width(), logo.height(), logo.offsetX(), logo.offsetY());
+        addVanillaSizeEntry(menu, "logo_vanilla_size", logo.width(), logo.height(), () -> {
+            EarlyLoadingLayout layout = this.editor.layout();
+            return (layout != null) ? layout.logo() : null;
+        });
+        addSizeAndOffsetEntries(menu, "logo", KEY_PREFIX + "logo.size", KEY_PREFIX + "logo.offset", logo.width(), logo.height(), logo.offsetX(), logo.offsetY(), () -> isCustomSize(logo.width(), logo.height()));
+        addResetPlacementEntry(menu, "logo_reset_placement", EarlyLoadingEditorScreen.SelectableElement.LOGO);
 
         menu.addSeparatorEntry("separator_after_offset");
 
@@ -119,7 +150,12 @@ final class EarlyLoadingEditorMenus {
 
         menu.addSeparatorEntry("separator_after_image");
 
-        addSizeAndOffsetEntries(menu, "progress", KEY_PREFIX + "progress.size", KEY_PREFIX + "progress.offset", bar.width(), bar.height(), bar.offsetX(), bar.offsetY());
+        addVanillaSizeEntry(menu, "progress_vanilla_size", bar.width(), bar.height(), () -> {
+            EarlyLoadingLayout layout = this.editor.layout();
+            return (layout != null) ? layout.bar() : null;
+        });
+        addSizeAndOffsetEntries(menu, "progress", KEY_PREFIX + "progress.size", KEY_PREFIX + "progress.offset", bar.width(), bar.height(), bar.offsetX(), bar.offsetY(), () -> isCustomSize(bar.width(), bar.height()));
+        addResetPlacementEntry(menu, "progress_reset_placement", EarlyLoadingEditorScreen.SelectableElement.PROGRESS_BAR);
 
         menu.addSeparatorEntry("separator_after_offset");
 
@@ -157,11 +193,14 @@ final class EarlyLoadingEditorMenus {
         Options.EarlyLoggerOptions logger = DrippyLoadingScreen.getOptions().earlyLoadingLogger;
 
         addColorInputEntry(menu, "logger_text_color", Component.translatable(KEY_PREFIX + "common.text_color"), logger.textColor(), false);
+        addTextScaleEntry(menu, "logger_text_scale", logger.textScale());
 
         ContextMenu offsetMenu = new ContextMenu();
         menu.addSubMenuEntry("logger_offset", Component.translatable(KEY_PREFIX + "logger.offset"), offsetMenu);
         addIntegerInputEntry(offsetMenu, "logger_offset_x", Component.translatable(KEY_PREFIX + "common.offset_x"), logger.offsetX());
         addIntegerInputEntry(offsetMenu, "logger_offset_y", Component.translatable(KEY_PREFIX + "common.offset_y"), logger.offsetY());
+        menu.addClickableEntry("logger_reset_position", Component.translatable(KEY_PREFIX + "common.reset_position"), (contextMenu, entry) -> this.editor.resetPlacement(EarlyLoadingEditorScreen.SelectableElement.LOGGER))
+                .setIcon(MaterialIcons.UNDO);
 
         menu.addSeparatorEntry("logger_separator_before_hide");
 
@@ -170,7 +209,7 @@ final class EarlyLoadingEditorMenus {
 
     }
 
-    ContextMenu createWatermarkContextMenu(WatermarkCorner corner) {
+    ContextMenu createWatermarkContextMenu(EarlyLoadingEditorScreen.SelectableElement element, WatermarkCorner corner) {
 
         ContextMenu menu = new ContextMenu().setForceUIScale(true);
         Options.EarlyImageOptions watermark = DrippyLoadingScreen.getOptions().earlyLoadingWatermark(corner);
@@ -180,7 +219,8 @@ final class EarlyLoadingEditorMenus {
 
         menu.addSeparatorEntry("separator_after_image");
 
-        addSizeAndOffsetEntries(menu, prefix, KEY_PREFIX + "watermark.size", KEY_PREFIX + "watermark.offset", watermark.width(), watermark.height(), watermark.offsetX(), watermark.offsetY());
+        addSizeAndOffsetEntries(menu, prefix, KEY_PREFIX + "watermark.size", KEY_PREFIX + "watermark.offset", watermark.width(), watermark.height(), watermark.offsetX(), watermark.offsetY(), null);
+        addResetPlacementEntry(menu, prefix + "_reset_placement", element);
 
         menu.addSeparatorEntry(prefix + "_separator_before_restore_aspect");
         menu.addClickableEntry(prefix + "_restore_aspect", Component.translatable(KEY_PREFIX + "common.restore_aspect_ratio"),
@@ -191,7 +231,7 @@ final class EarlyLoadingEditorMenus {
 
     }
 
-    ContextMenu createUsageIndicatorContextMenu(UsageIndicatorType type) {
+    ContextMenu createUsageIndicatorContextMenu(EarlyLoadingEditorScreen.SelectableElement element, UsageIndicatorType type) {
 
         ContextMenu menu = new ContextMenu().setForceUIScale(true);
         Options.EarlyUsageIndicatorOptions indicator = DrippyLoadingScreen.getOptions().earlyLoadingUsageIndicator(type);
@@ -203,7 +243,8 @@ final class EarlyLoadingEditorMenus {
 
         menu.addSeparatorEntry(prefix + "_separator_after_image");
 
-        addSizeAndOffsetEntries(menu, prefix, keyBase + ".size", keyBase + ".offset", indicator.width(), indicator.height(), indicator.offsetX(), indicator.offsetY());
+        addSizeAndOffsetEntries(menu, prefix, keyBase + ".size", keyBase + ".offset", indicator.width(), indicator.height(), indicator.offsetX(), indicator.offsetY(), null);
+        addResetPlacementEntry(menu, prefix + "_reset_placement", element);
 
         menu.addSeparatorEntry(prefix + "_separator_after_offset");
 
@@ -234,15 +275,54 @@ final class EarlyLoadingEditorMenus {
 
     }
 
-    private void addSizeAndOffsetEntries(ContextMenu menu, String prefix, String sizeKey, String offsetKey, Options.Option<Integer> width, Options.Option<Integer> height, Options.Option<Integer> offsetX, Options.Option<Integer> offsetY) {
+    /**
+     * @param sizeActive Says if the size entries can get used, or {@code null} if they always can.
+     */
+    private void addSizeAndOffsetEntries(ContextMenu menu, String prefix, String sizeKey, String offsetKey, Options.Option<Integer> width, Options.Option<Integer> height, Options.Option<Integer> offsetX, Options.Option<Integer> offsetY, @Nullable BooleanSupplier sizeActive) {
         ContextMenu sizeMenu = new ContextMenu();
-        menu.addSubMenuEntry(prefix + "_size", Component.translatable(sizeKey), sizeMenu);
+        var sizeEntry = menu.addSubMenuEntry(prefix + "_size", Component.translatable(sizeKey), sizeMenu);
+        if (sizeActive != null) {
+            sizeEntry.addIsActiveSupplier((contextMenu, entry) -> sizeActive.getAsBoolean());
+        }
         addIntegerInputEntry(sizeMenu, prefix + "_width", Component.translatable(KEY_PREFIX + "common.width"), width);
         addIntegerInputEntry(sizeMenu, prefix + "_height", Component.translatable(KEY_PREFIX + "common.height"), height);
         ContextMenu offsetMenu = new ContextMenu();
         menu.addSubMenuEntry(prefix + "_offset", Component.translatable(offsetKey), offsetMenu);
         addIntegerInputEntry(offsetMenu, prefix + "_offset_x", Component.translatable(KEY_PREFIX + "common.offset_x"), offsetX);
         addIntegerInputEntry(offsetMenu, prefix + "_offset_y", Component.translatable(KEY_PREFIX + "common.offset_y"), offsetY);
+    }
+
+    /**
+     * Adds the toggle between the size the element has in Minecraft's own loading screen and a custom size. Switching to a custom size keeps the
+     * current size of the element.
+     *
+     * @param currentRect Where the element is in the preview right now.
+     */
+    private void addVanillaSizeEntry(ContextMenu menu, String entryIdentifier, Options.Option<Integer> width, Options.Option<Integer> height, Supplier<EarlyLoadingLayout.Rect> currentRect) {
+        menu.addValueCycleEntry(entryIdentifier,
+                        CommonCycles.cycleEnabledDisabled(KEY_PREFIX + "common.vanilla_size", !isCustomSize(width, height))
+                                .addCycleListener(value -> this.editor.applyOptionChange(() -> {
+                                    if (value.getAsBoolean()) {
+                                        width.setValue(EarlyLoadingSettings.VANILLA_SIZE);
+                                        height.setValue(EarlyLoadingSettings.VANILLA_SIZE);
+                                        return;
+                                    }
+                                    EarlyLoadingLayout.Rect rect = currentRect.get();
+                                    if (rect != null) {
+                                        width.setValue(Math.max(1, Math.round(rect.width())));
+                                        height.setValue(Math.max(1, Math.round(rect.height())));
+                                    }
+                                })))
+                .setTooltipSupplier((contextMenu, entry) -> UITooltip.of(Component.translatable(KEY_PREFIX + "common.vanilla_size.desc")));
+    }
+
+    private static boolean isCustomSize(Options.Option<Integer> width, Options.Option<Integer> height) {
+        return width.getValue() > 0 || height.getValue() > 0;
+    }
+
+    private void addResetPlacementEntry(ContextMenu menu, String entryIdentifier, EarlyLoadingEditorScreen.SelectableElement element) {
+        menu.addClickableEntry(entryIdentifier, Component.translatable(KEY_PREFIX + "common.reset_placement"), (contextMenu, entry) -> this.editor.resetPlacement(element))
+                .setIcon(MaterialIcons.UNDO);
     }
 
     /**
@@ -253,16 +333,20 @@ final class EarlyLoadingEditorMenus {
     private void addTextEntries(ContextMenu menu, String prefix, String textDescriptionKey, Options.Option<String> text, Options.Option<Float> textScale, @Nullable BooleanSupplier textShown) {
         var textEntry = addStringInputEntry(menu, prefix + "_text", Component.translatable(KEY_PREFIX + "common.text"), text)
                 .setTooltipSupplier((contextMenu, entry) -> UITooltip.of(Component.translatable(textDescriptionKey)));
-        var scaleEntry = ContextMenuUtils.addRangeSliderInputContextMenuEntryTo(menu, prefix + "_text_scale", Component.translatable(KEY_PREFIX + "common.text_scale"),
+        var scaleEntry = addTextScaleEntry(menu, prefix + "_text_scale", textScale);
+        if (textShown != null) {
+            textEntry.addIsActiveSupplier((contextMenu, entry) -> textShown.getAsBoolean());
+            scaleEntry.addIsActiveSupplier((contextMenu, entry) -> textShown.getAsBoolean());
+        }
+    }
+
+    private ContextMenu.ClickableContextMenuEntry<?> addTextScaleEntry(ContextMenu menu, String entryIdentifier, Options.Option<Float> textScale) {
+        return ContextMenuUtils.addRangeSliderInputContextMenuEntryTo(menu, entryIdentifier, Component.translatable(KEY_PREFIX + "common.text_scale"),
                         () -> (double) textScale.getValue(),
                         value -> this.editor.applyOptionChange(() -> textScale.setValue(snapTextScale(value))),
                         true, textScale.getDefaultValue(), EarlyLoadingOptions.MIN_TEXT_SCALE, EarlyLoadingOptions.MAX_TEXT_SCALE,
                         value -> Component.translatable(KEY_PREFIX + "common.text_scale.slider_label", String.format(Locale.ROOT, "%.2f", snapTextScale(value))))
                 .setStackable(false);
-        if (textShown != null) {
-            textEntry.addIsActiveSupplier((contextMenu, entry) -> textShown.getAsBoolean());
-            scaleEntry.addIsActiveSupplier((contextMenu, entry) -> textShown.getAsBoolean());
-        }
     }
 
     private void addHideEntry(ContextMenu menu, String entryIdentifier, @Nullable Options.Option<Boolean> hidden) {
