@@ -1,5 +1,5 @@
 
-DRIPPY LOADING SCREEN v3.2.0 | CHANGELOG [ !! WIP !! NOT READY YET !! WIP !! ]
+CHANGELOG | DRIPPY LOADING SCREEN v3.2.0 [ !! WIP !! NOT READY YET !! WIP !! ]
 
 - Added new editing tools to the early loading screen editor
   - Undo and redo with Ctrl + Z and Ctrl + Y or Ctrl + Shift + Z (Cmd on macOS), following the letters on your keyboard (QWERTZ, AZERTY, Dvorak and more)
