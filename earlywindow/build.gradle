@@ -34,6 +34,15 @@ repositories {
 def lwjglVersion = '3.4.3'
 // Match the FML and early-display LWJGL versions shipped by the selected NeoForge.
 def fancymodloader_version = '12.0.17'
+// The native library of LWJGL's core module for the machine that runs the tests, because MemoryUtil needs it
+def lwjglTestNatives = {
+    String os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+    String arch = System.getProperty('os.arch')
+    String suffix = (arch == 'aarch64' || arch == 'arm64') ? '-arm64' : ''
+    if (os.contains('mac')) return "natives-macos${suffix}"
+    if (os.contains('win')) return "natives-windows${suffix}"
+    return "natives-linux${suffix}"
+}()
 
 dependencies {
     compileOnly "net.neoforged:neoforge:${neoforge_version}"
@@ -49,10 +58,12 @@ dependencies {
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.2"
+    testRuntimeOnly "org.lwjgl:lwjgl:${lwjglVersion}:${lwjglTestNatives}"
 }
 
 configurations {
     // NeoForge provides the compileOnly libraries (Log4j, LWJGL, ...) at runtime, so tests need them on their own classpath
+    testCompileClasspath.extendsFrom(compileOnly)
     testRuntimeClasspath.extendsFrom(compileOnly)
 }
 

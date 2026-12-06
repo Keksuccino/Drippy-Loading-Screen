@@ -4,7 +4,8 @@ import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingCanvas;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader.LoadedTexture;
 
 /**
- * Draws the early loading screen into the early window with OpenGL, in GUI pixels.
+ * Draws the early loading screen in GUI pixels through a {@link EarlyWindowCoreRenderer}: into the early window until NeoForge hands it over to
+ * Minecraft, onto Minecraft's window afterward.
  */
 final class EarlyWindowCanvas implements EarlyLoadingCanvas<LoadedTexture> {
 
@@ -34,7 +35,7 @@ final class EarlyWindowCanvas implements EarlyLoadingCanvas<LoadedTexture> {
     @Override
     public void texture(LoadedTexture texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1) {
         if (width > 0.0f && height > 0.0f) {
-            this.renderer.quad(texture.currentTextureId(this.frameNanos), x, y, width, height, u0, v0, u1, v1, 0xFFFFFFFF);
+            this.renderer.quad(texture.currentTexture(this.frameNanos), x, y, width, height, u0, v0, u1, v1, 0xFFFFFFFF);
         }
     }
 

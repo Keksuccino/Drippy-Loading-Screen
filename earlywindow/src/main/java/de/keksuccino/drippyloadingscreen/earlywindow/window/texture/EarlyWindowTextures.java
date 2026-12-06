@@ -22,8 +22,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /**
- * Loads the textures of the early window without blocking its render thread: images get decoded on a background worker and only get uploaded on the
- * render thread, at the start of a frame, so the window shows its first frames right away.<br>
+ * Loads the textures of the early window without blocking its drawing: images get decoded on a background worker and only get uploaded on the
+ * thread that draws the early window, at the start of a frame, so the window shows its first frames right away.<br>
  * Web images show their cached copy of the last launch right away (see {@link WebTextureCache}), while their download refreshes the cache for the next
  * launch. The shown image never changes while the window is open.<br>
  * If the logo has no image of its own or its image fails to load, the window shows Minecraft's Mojang Studios logo instead.
@@ -105,16 +105,36 @@ public final class EarlyWindowTextures implements AutoCloseable {
     }
 
     /**
-     * Uploads all textures that finished decoding. Has to get called on the render thread, with its GL context current, once per frame before rendering.
+     * Uploads all textures that finished decoding. Has to get called on the thread that draws the early window, once per frame before rendering.
      */
-    public void processUploads() {
+    public void processUploads(GpuTextureFactory factory) {
         PendingUpload upload;
         while ((upload = this.pendingUploads.poll()) != null) {
             try (DecodedTexture decoded = upload.decoded()) {
-                LoadedTexture texture = this.loader.upload(decoded, upload.filter());
+                LoadedTexture texture = this.loader.upload(decoded, upload.filter(), factory);
                 this.uploadedTextures.add(texture);
                 upload.target().accept(texture);
             }
+        }
+    }
+
+    /**
+     * Takes all uploaded textures off the GPU, because the graphics context they live in goes away. Has to get called on the thread that draws the
+     * early window. See {@link LoadedTexture#moveOffGpu()}.
+     */
+    public void moveOffGpu() {
+        for (LoadedTexture texture : this.uploadedTextures) {
+            texture.moveOffGpu();
+        }
+    }
+
+    /**
+     * Puts all uploaded textures back on the GPU, after {@link #moveOffGpu()}. Has to get called on the thread that draws the early window, which can
+     * be a different one than before.
+     */
+    public void moveToGpu(GpuTextureFactory factory) {
+        for (LoadedTexture texture : this.uploadedTextures) {
+            texture.moveToGpu(factory);
         }
     }
 
@@ -126,15 +146,15 @@ public final class EarlyWindowTextures implements AutoCloseable {
     }
 
     /**
-     * The uploaded textures of the early window elements. Only for the render thread.
+     * The uploaded textures of the early window elements. Only for the thread that draws the early window.
      */
     public EarlyLoadingTextures<LoadedTexture> textures() {
         return this.textures;
     }
 
     /**
-     * Stops loading and deletes all textures. Has to get called on the render thread, with its GL context current. Running web downloads still finish
-     * in the background, so they can refresh the cache for the next launch.
+     * Stops loading and deletes all textures. Has to get called on the thread that draws the early window. Running web downloads still finish in the
+     * background, so they can refresh the cache for the next launch.
      */
     @Override
     public void close() {
@@ -232,7 +252,7 @@ public final class EarlyWindowTextures implements AutoCloseable {
 
     /**
      * @param path The configured texture path, or {@code null} if the element has no image.
-     * @param target Gets the uploaded texture on the render thread.
+     * @param target Gets the uploaded texture on the thread that draws the early window.
      * @param logo If the Mojang Studios logo replaces the texture if it fails to load.
      */
     private record TextureRequest(String path, boolean hidden, Consumer<LoadedTexture> target, String label, boolean logo) {

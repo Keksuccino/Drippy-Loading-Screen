@@ -1,8 +1,8 @@
 package de.keksuccino.drippyloadingscreen.earlywindow.window.texture;
 
 /**
- * A decoded image, ready to get uploaded on the render thread with {@link EarlyWindowTextureLoader#upload(DecodedTexture, EarlyWindowTextureLoader.Filter)}.
- * Decoding works on any thread.
+ * A decoded image, ready to get uploaded on the thread that draws the early window with
+ * {@link EarlyWindowTextureLoader#upload(DecodedTexture, EarlyWindowTextureLoader.Filter, GpuTextureFactory)}. Decoding works on any thread.
  */
 public sealed interface DecodedTexture extends AutoCloseable permits DecodedImage, DecodedAnimation {
 

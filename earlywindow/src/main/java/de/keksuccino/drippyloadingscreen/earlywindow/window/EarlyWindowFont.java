@@ -3,6 +3,8 @@ package de.keksuccino.drippyloadingscreen.earlywindow.window;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.DecodedImage;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader.LoadedTexture;
+import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.GpuTexture;
+import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.GpuTextureFactory;
 import java.nio.ByteBuffer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -36,7 +38,6 @@ final class EarlyWindowFont implements AutoCloseable {
 
     @Nullable
     private final LoadedTexture texture;
-    private final int textureId;
     private final int textureWidth;
     private final int textureHeight;
     private final int cellWidth;
@@ -47,7 +48,6 @@ final class EarlyWindowFont implements AutoCloseable {
 
     private EarlyWindowFont(@Nullable LoadedTexture texture) {
         this.texture = texture;
-        this.textureId = (texture != null) ? texture.currentTextureId(0L) : 0;
         this.textureWidth = (texture != null) ? texture.width() : 0;
         this.textureHeight = (texture != null) ? texture.height() : 0;
         this.cellWidth = this.textureWidth / GRID_SIZE;
@@ -55,9 +55,9 @@ final class EarlyWindowFont implements AutoCloseable {
     }
 
     /**
-     * Loads Minecraft's font from the game jar, or creates the fallback font if that fails. Needs a current GL context.
+     * Loads Minecraft's font from the game jar, or creates the fallback font if that fails. Has to get called on the thread that draws the early window.
      */
-    static EarlyWindowFont load(EarlyWindowTextureLoader loader) {
+    static EarlyWindowFont load(EarlyWindowTextureLoader loader, GpuTextureFactory factory) {
         DecodedImage image = loader.decodeBundled(TEXTURE_PATH);
         if (image == null || image.width() < GRID_SIZE || image.height() < GRID_SIZE) {
             if (image != null) {
@@ -67,7 +67,7 @@ final class EarlyWindowFont implements AutoCloseable {
             return new EarlyWindowFont(null);
         }
         try {
-            EarlyWindowFont font = new EarlyWindowFont(loader.upload(image, EarlyWindowTextureLoader.Filter.NEAREST));
+            EarlyWindowFont font = new EarlyWindowFont(loader.upload(image, EarlyWindowTextureLoader.Filter.NEAREST, factory));
             font.measureGlyphs(image);
             return font;
         } finally {
@@ -122,6 +122,7 @@ final class EarlyWindowFont implements AutoCloseable {
             drawFallback(renderer, text, x, y, scale * FALLBACK_SCALE, argb);
             return;
         }
+        GpuTexture glyphs = this.texture.currentTexture(0L);
         float glyphWidth = this.cellWidth * (GLYPH_HEIGHT / (float) this.cellHeight) * scale;
         float glyphHeight = GLYPH_HEIGHT * scale;
         float penX = x;
@@ -130,7 +131,7 @@ final class EarlyWindowFont implements AutoCloseable {
             if (ch != ' ' && ch >= FIRST_CHAR && ch <= LAST_CHAR) {
                 float u0 = (ch % GRID_SIZE) * this.cellWidth / (float) this.textureWidth;
                 float v0 = (ch / GRID_SIZE) * this.cellHeight / (float) this.textureHeight;
-                renderer.quad(this.textureId, penX, y, glyphWidth, glyphHeight, u0, v0, u0 + this.cellWidth / (float) this.textureWidth, v0 + this.cellHeight / (float) this.textureHeight, argb);
+                renderer.quad(glyphs, penX, y, glyphWidth, glyphHeight, u0, v0, u0 + this.cellWidth / (float) this.textureWidth, v0 + this.cellHeight / (float) this.textureHeight, argb);
             }
             penX += advance(ch) * scale;
         }
@@ -164,7 +165,26 @@ final class EarlyWindowFont implements AutoCloseable {
     }
 
     /**
-     * Deletes the font texture. Needs a current GL context.
+     * Takes the font texture off the GPU, see {@link LoadedTexture#moveOffGpu()}. Has to get called on the thread that draws the early window.
+     */
+    void moveOffGpu() {
+        if (this.texture != null) {
+            this.texture.moveOffGpu();
+        }
+    }
+
+    /**
+     * Puts the font texture back on the GPU, see {@link LoadedTexture#moveToGpu(GpuTextureFactory)}. Has to get called on the thread that draws the
+     * early window.
+     */
+    void moveToGpu(GpuTextureFactory factory) {
+        if (this.texture != null) {
+            this.texture.moveToGpu(factory);
+        }
+    }
+
+    /**
+     * Deletes the font texture. Has to get called on the thread that draws the early window.
      */
     @Override
     public void close() {

@@ -66,9 +66,11 @@ DRIPPY_TEST_EARLY_WINDOW=true JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offsc
   a development launch. It makes SDL run the game as macOS background app before its SDL init, so the game gets no Dock icon or
   menu bar and can't get activated, also after the handover, because SDL only sets that up once. It creates the window hidden and
   not focusable, keeps it windowed and only logs its error dialogs.
-- Minecraft creates its own window. At the handover (`handOverToMinecraft`), Drippy's early window stops rendering and gets destroyed,
+- Minecraft creates its own window. At the handover (`handOverToMinecraft`), Drippy's early window stops its render thread and gets destroyed,
   and NeoForge moves and sizes the hidden game window like the early window, then shows it. Drippy's `MixinEarlyWindowHandoff` keeps it
-  hidden (see "How it works" above).
+  hidden (see "How it works" above). The early loading screen keeps drawing on the game window, through the render backend Minecraft hands over,
+  until NeoForge closes it right before Minecraft's loading screen shows up. The game log contains
+  `[DRIPPY LOADING SCREEN] The early loading screen keeps drawing on Minecraft's window` when it does.
 - The game log contains `[DRIPPY LOADING SCREEN] Off-screen test client mode is active! The early loading window stays hidden and unfocused.`
   when the mode works.
 - To see what the early window renders, set `DRIPPY_TEST_EARLY_WINDOW_CAPTURE_DIR` to an absolute directory path. The hidden window has
@@ -77,6 +79,10 @@ DRIPPY_TEST_EARLY_WINDOW=true JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offsc
   per launch, until the handover. `DRIPPY_TEST_EARLY_WINDOW_CAPTURE_INTERVAL_MS` changes the interval, for example to see the short loading phases.
   The captures have the size of the window's framebuffer and are the right way up. The game log contains
   `[DRIPPY LOADING SCREEN] Captured early window frame: <file>` for every capture.
+  After the handover, the early window draws through the render backend of Minecraft, which can't read textures back, so the capture ends there.
+  To check those frames, read the presented texture back from game code, for example with a temporary mixin into NeoForge's
+  `RenderPearlRenderBackend#presentTexture` that copies it into a buffer with renderpearl's `CommandEncoder#copyTextureToBuffer`,
+  like `Screenshot#takeScreenshot` does.
   ```bash
   DRIPPY_TEST_EARLY_WINDOW=true DRIPPY_TEST_RUN_DIR=run_client_test DRIPPY_TEST_EARLY_WINDOW_CAPTURE_DIR="$PWD/run_client_test/early_window_captures" JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offscreen_client.sh neoforge
   ```

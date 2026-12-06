@@ -22,14 +22,13 @@ import net.ellerton.japng.Png;
 import net.ellerton.japng.error.PngException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.stb.STBImage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * Decodes images for the early window on any thread and uploads them as textures on the render thread.<br>
+ * Decodes images for the early window on any thread and uploads them as textures on the thread that draws the early window.<br>
  * Static images get decoded by STB. APNGs get decoded by japng and become animated textures that compose their frames on the CPU and only upload the
  * changed region of the canvas when the frame changes, so an animation needs a single texture.
  */
@@ -139,13 +138,13 @@ public final class EarlyWindowTextureLoader {
     }
 
     /**
-     * Uploads a decoded image as a new texture. Has to get called on the render thread, with its GL context current.<br>
+     * Uploads a decoded image as a new texture. Has to get called on the thread that draws the early window.<br>
      * Closing the decoded image afterwards is up to the caller.
      */
-    public LoadedTexture upload(DecodedTexture decoded, Filter filter) {
+    public LoadedTexture upload(DecodedTexture decoded, Filter filter, GpuTextureFactory factory) {
         return switch (decoded) {
-            case DecodedImage image -> uploadImage(image, filter);
-            case DecodedAnimation animation -> uploadAnimation(animation, filter);
+            case DecodedImage image -> uploadImage(image, filter, factory);
+            case DecodedAnimation animation -> uploadAnimation(animation, filter, factory);
         };
     }
 
@@ -296,57 +295,22 @@ public final class EarlyWindowTextureLoader {
         }
     }
 
-    private static LoadedTexture uploadImage(DecodedImage image, Filter filter) {
-        int textureId = createTexture(filter);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, image.width(), image.height(), 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, image.pixels());
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-        return new LoadedTexture(textureId, image.width(), image.height(), null, null);
+    private static LoadedTexture uploadImage(DecodedImage image, Filter filter, GpuTextureFactory factory) {
+        GpuTexture texture = factory.createTexture(image.width(), image.height(), filter);
+        texture.write(image.pixels());
+        return new LoadedTexture(texture, filter, null, null);
     }
 
-    /**
-     * The canvas holds ARGB ints, which GL reads as {@link GL12#GL_BGRA} with {@link GL12#GL_UNSIGNED_INT_8_8_8_8_REV} on every platform, so the pixels
-     * get uploaded straight from the canvas, without converting or copying them first.
-     */
-    private static LoadedTexture uploadAnimation(DecodedAnimation animation, Filter filter) {
+    private static LoadedTexture uploadAnimation(DecodedAnimation animation, Filter filter, GpuTextureFactory factory) {
         AnimationCompositor compositor = new AnimationCompositor(animation);
         compositor.composeTo(0, 0);
         compositor.clearChangedRegion();
-        int textureId = createTexture(filter);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, animation.width(), animation.height(), 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, compositor.canvas());
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        GpuTexture texture = factory.createTexture(animation.width(), animation.height(), filter);
+        texture.writeArgb(compositor.canvas(), 0, 0, animation.width(), animation.height());
         if (animation.frameCount() == 1) {
-            return new LoadedTexture(textureId, animation.width(), animation.height(), null, null);
+            return new LoadedTexture(texture, filter, null, null);
         }
-        return new LoadedTexture(textureId, animation.width(), animation.height(), compositor, new AnimationPlayback(animation.frameDurationsNanos(), animation.loopLimit()));
-    }
-
-    /**
-     * Creates a texture and leaves it bound. Clamping keeps the edges clean, because some elements get drawn with UVs slightly outside 0 to 1.
-     */
-    private static int createTexture(Filter filter) {
-        int textureId = GL11.glGenTextures();
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter.glFilter);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, filter.glFilter);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-        return textureId;
-    }
-
-    /**
-     * Uploads the changed region of the canvas, reading it straight out of the canvas array through the unpack row length and skip settings.
-     */
-    private static void uploadChangedRegion(int textureId, AnimationCompositor compositor) {
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
-        GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, compositor.canvasWidth());
-        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, compositor.changedX());
-        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, compositor.changedY());
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, compositor.changedX(), compositor.changedY(), compositor.changedWidth(), compositor.changedHeight(), GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, compositor.canvas());
-        GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
-        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-        compositor.clearChangedRegion();
+        return new LoadedTexture(texture, filter, compositor, new AnimationPlayback(animation.frameDurationsNanos(), animation.loopLimit()));
     }
 
     /**
@@ -355,33 +319,37 @@ public final class EarlyWindowTextureLoader {
     public enum Filter {
 
         /** Sharp pixels. User images use this, like FancyMenu does for the same images. */
-        NEAREST(GL11.GL_NEAREST),
+        NEAREST,
         /** Smooth scaling, like Minecraft uses for the Mojang Studios logo. */
-        LINEAR(GL11.GL_LINEAR);
-
-        private final int glFilter;
-
-        Filter(int glFilter) {
-            this.glFilter = glFilter;
-        }
+        LINEAR
 
     }
 
     /**
-     * A texture of the early window. Animated textures play from the first time they get drawn.
+     * A texture of the early window. Animated textures play from the first time they get drawn.<br>
+     * When NeoForge hands the early window over to Minecraft, the texture moves from the OpenGL context of the early window to the render backend of
+     * Minecraft ({@link #moveOffGpu()}, {@link #moveToGpu(GpuTextureFactory)}). Animations keep playing where they were.
      */
     public static final class LoadedTexture implements EarlyLoadingCanvas.Texture {
 
-        private final int textureId;
         private final int width;
         private final int height;
+        private final Filter filter;
+        @Nullable
+        private GpuTexture texture;
+        /** The RGBA pixels of a static texture while it is off the GPU. */
+        @Nullable
+        private ByteBuffer offGpuPixels;
+        @Nullable
         private AnimationCompositor compositor;
+        @Nullable
         private AnimationPlayback playback;
 
-        private LoadedTexture(int textureId, int width, int height, AnimationCompositor compositor, AnimationPlayback playback) {
-            this.textureId = textureId;
-            this.width = width;
-            this.height = height;
+        LoadedTexture(GpuTexture texture, Filter filter, @Nullable AnimationCompositor compositor, @Nullable AnimationPlayback playback) {
+            this.width = texture.width();
+            this.height = texture.height();
+            this.filter = filter;
+            this.texture = texture;
             this.compositor = compositor;
             this.playback = playback;
         }
@@ -397,19 +365,26 @@ public final class EarlyWindowTextureLoader {
         }
 
         /**
-         * The GL texture, showing the frame of the given time. Has to get called on the render thread, because animated textures upload their new frame here.
+         * The GPU texture, showing the frame of the given time. Has to get called on the thread that draws the early window, because animated textures
+         * upload their new frame here.
+         *
+         * @throws IllegalStateException If the texture is off the GPU.
          */
-        public int currentTextureId(long nowNanos) {
-            if (this.playback != null) {
-                updateAnimation(nowNanos);
+        public GpuTexture currentTexture(long nowNanos) {
+            if (this.texture == null) {
+                throw new IllegalStateException("[DRIPPY LOADING SCREEN] The early window texture is not on the GPU!");
             }
-            return this.textureId;
+            if (this.playback != null) {
+                updateAnimation(this.texture, nowNanos);
+            }
+            return this.texture;
         }
 
-        private void updateAnimation(long nowNanos) {
+        private void updateAnimation(GpuTexture texture, long nowNanos) {
             this.playback.update(nowNanos);
             if (this.compositor.composeTo(this.playback.play(), this.playback.frameIndex())) {
-                uploadChangedRegion(this.textureId, this.compositor);
+                texture.writeArgb(this.compositor.canvas(), this.compositor.changedX(), this.compositor.changedY(), this.compositor.changedWidth(), this.compositor.changedHeight());
+                this.compositor.clearChangedRegion();
             }
             // The last frame stays in the texture, so the frames and the canvas aren't needed anymore
             if (this.playback.isFinished()) {
@@ -419,10 +394,60 @@ public final class EarlyWindowTextureLoader {
         }
 
         /**
-         * Deletes the GL texture. Has to get called on the render thread.
+         * Takes the texture off the GPU, because the graphics context it lives in goes away. Animated textures keep their canvas, static textures read
+         * their pixels back. Has to get called on the thread that draws the early window.
+         */
+        public void moveOffGpu() {
+            if (this.texture == null) {
+                return;
+            }
+            try {
+                if (this.compositor == null) {
+                    this.offGpuPixels = this.texture.read();
+                }
+            } finally {
+                this.texture.close();
+                this.texture = null;
+            }
+        }
+
+        /**
+         * Puts the texture back on the GPU, after {@link #moveOffGpu()}. Has to get called on the thread that draws the early window.
+         */
+        public void moveToGpu(GpuTextureFactory factory) {
+            if (this.texture != null) {
+                return;
+            }
+            GpuTexture moved = factory.createTexture(this.width, this.height, this.filter);
+            // Set first, so delete() also deletes the new texture if writing its pixels fails
+            this.texture = moved;
+            if (this.compositor != null) {
+                moved.writeArgb(this.compositor.canvas(), 0, 0, this.width, this.height);
+                this.compositor.clearChangedRegion();
+            } else {
+                // Without read-back pixels (reading them back failed), the texture stays transparent instead of showing undefined pixels
+                ByteBuffer pixels = (this.offGpuPixels != null) ? this.offGpuPixels : MemoryUtil.memCalloc(this.width * this.height * 4);
+                try {
+                    moved.write(pixels);
+                } finally {
+                    MemoryUtil.memFree(pixels);
+                    this.offGpuPixels = null;
+                }
+            }
+        }
+
+        /**
+         * Deletes the GPU texture, or frees the pixels if the texture is off the GPU. Has to get called on the thread that draws the early window.
          */
         public void delete() {
-            GL11.glDeleteTextures(this.textureId);
+            if (this.texture != null) {
+                this.texture.close();
+                this.texture = null;
+            }
+            if (this.offGpuPixels != null) {
+                MemoryUtil.memFree(this.offGpuPixels);
+                this.offGpuPixels = null;
+            }
             this.compositor = null;
             this.playback = null;
         }

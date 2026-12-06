@@ -28,8 +28,9 @@ import org.lwjgl.sdl.SDLMessageBox;
 
 /**
  * Drippy's early loading screen, which NeoForge shows instead of its own while the game starts.<br>
- * The early window opens before Minecraft. Once Minecraft created its own window, NeoForge hands the early loading screen over to Minecraft, and the
- * early window gets destroyed.
+ * The early window opens before Minecraft. Once Minecraft created its own window, NeoForge hands the early loading screen over to Minecraft: the early
+ * window gets destroyed, and the early loading screen keeps drawing on Minecraft's window with the render backend Minecraft hands over, on Minecraft's
+ * thread, until NeoForge closes it right before Minecraft's own loading screen shows up ({@link #close()}).
  */
 public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
 
@@ -43,7 +44,10 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     private EarlyWindowRenderLoop renderLoop;
     private EarlyWindowLoadingStatus loadingStatus;
     @Nullable
-    private Supplier<Object> handoverRenderBackend;
+    private Supplier<Object> renderBackendSupplier;
+    @Nullable
+    private ELSRenderBackend renderBackend;
+    private boolean closed;
     private String assetsDirectory;
     private String assetIndex;
     private String neoForgeVersion = "";
@@ -113,30 +117,47 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     }
 
     /**
-     * Stops the early loading screen and destroys its window, because Minecraft has its own window.
-     * The early loading screen doesn't render on Minecraft's window, so its render backend only gets used for the fatal error screen.
+     * Destroys the early window, because Minecraft has its own window, and keeps drawing on Minecraft's window with the render backend Minecraft
+     * hands over, whenever Minecraft calls {@link #periodicTick()}.
      */
     @Override
     public WindowState handOverToMinecraft(Supplier<Object> renderBackend) {
-        stopRenderThread();
-        this.renderLoop.complete();
-        this.handoverRenderBackend = renderBackend;
+        this.renderBackendSupplier = renderBackend;
+        stopRenderThread(true);
         WindowState state = this.window.captureState();
         this.window.destroy();
         this.window = null;
+        try {
+            if (this.renderLoop.continueWithBackend(renderBackend())) {
+                this.ticker = this.renderLoop::renderOnCurrentThread;
+            }
+        } catch (RuntimeException ex) {
+            // Minecraft keeps loading without the early loading screen, instead of crashing because of it
+            LOGGER.error("[DRIPPY LOADING SCREEN] The early loading screen can't draw on Minecraft's window, so it stops drawing", ex);
+        }
         return state;
     }
 
     /**
-     * Stops the render thread of the early window, see {@link EarlyWindowRenderLoop#stop()}. Destroying the GL context while the render thread
+     * Stops the render thread of the early window, see {@link EarlyWindowRenderLoop#stop(boolean)}. Destroying the GL context while the render thread
      * still has it makes the game crash, so this shows an error and exits instead if the render thread is stuck.
      */
-    private void stopRenderThread() {
+    private void stopRenderThread(boolean keepTextures) {
         this.ticker = EMPTY_TICK;
-        if (!this.renderLoop.stop()) {
+        if (!this.renderLoop.stop(keepTextures)) {
             crash("The early loading screen seems stuck and can't hand over to Minecraft.");
             System.exit(1);
         }
+    }
+
+    /**
+     * The render backend Minecraft hands over. Every call of its supplier creates a new backend, so it only gets called once.
+     */
+    private ELSRenderBackend renderBackend() {
+        if (this.renderBackend == null) {
+            this.renderBackend = (ELSRenderBackend) Objects.requireNonNull(this.renderBackendSupplier).get();
+        }
+        return this.renderBackend;
     }
 
     @Override
@@ -159,12 +180,30 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     }
 
     /**
-     * Drippy's loading screen calls this when it takes over. NeoForge itself never calls it, and the early loading screen is done since the handover.
+     * Drippy's loading screen calls this when it takes over from the early loading screen. NeoForge itself never calls it, and usually closes the
+     * early loading screen right before ({@link #close()}).
      */
     @Override
     public void completeProgress() {
         this.lastProgressLabel = "";
         this.renderLoop.complete();
+    }
+
+    /**
+     * NeoForge closes the early loading screen when mods are set up, right before Minecraft's own loading screen shows up. Saves the startup profile
+     * and frees everything the early loading screen drew with, including the render backend Minecraft handed over.
+     */
+    @Override
+    public void close() {
+        if (this.closed) {
+            return;
+        }
+        this.closed = true;
+        this.lastProgressLabel = "";
+        this.renderLoop.complete();
+        if (this.renderBackend != null) {
+            this.renderBackend.close();
+        }
     }
 
     @Override
@@ -186,11 +225,13 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
     public void displayFatalErrorAndExit(List<ModLoadingIssue> issues, Path modsFolder, Path logFile, Path crashReportFile) {
         ELSRenderBackend backend;
         if (this.window != null) {
-            stopRenderThread();
+            stopRenderThread(false);
             this.window.destroyGlContext();
             backend = GlRenderer.setupBackend(this.window.handle());
         } else {
-            backend = (ELSRenderBackend) Objects.requireNonNull(this.handoverRenderBackend).get();
+            this.ticker = EMPTY_TICK;
+            this.renderLoop.stopDrawing();
+            backend = renderBackend();
         }
         ErrorDisplay.fatal(backend, this.assetsDirectory, this.assetIndex, issues, modsFolder, logFile, crashReportFile);
     }
