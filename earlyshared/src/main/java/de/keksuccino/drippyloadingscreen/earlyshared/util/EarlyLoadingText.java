@@ -1,17 +1,29 @@
 package de.keksuccino.drippyloadingscreen.earlyshared.util;
 
+import de.keksuccino.drippyloadingscreen.earlyshared.startup.StartupStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import java.util.Locale;
 
 /**
  * Text helpers of the early window.<br>
- * The early window renders text with STB Easy Font, which only supports printable ASCII characters. The editor preview sanitizes its text the same
- * way, so it shows what the early window will actually render.
+ * The early window renders text with the ASCII part of Minecraft's font, so it only supports printable ASCII characters. The editor preview sanitizes
+ * its text the same way, so it shows what the early window will actually render.
  */
 public final class EarlyLoadingText {
 
     /** The loading progress in percent. Supported by the text of the progress bar. */
     public static final String PROGRESS_PLACEHOLDER = "{progress}";
+    /** What the mod loader is doing right now. Supported by the text of the progress bar. */
+    public static final String PHASE_PLACEHOLDER = "{phase}";
+    /** The finished steps of the current loading phase. Supported by the text of the progress bar. */
+    public static final String STEP_PLACEHOLDER = "{step}";
+    /** The steps of the current loading phase. Supported by the text of the progress bar. */
+    public static final String STEPS_PLACEHOLDER = "{steps}";
+    /** The estimated time until the early loading screen is done. Supported by the text of the progress bar. */
+    public static final String ETA_PLACEHOLDER = "{eta}";
+    /** Replaces placeholders whose value is unknown. */
+    public static final String UNKNOWN_VALUE = "?";
     /** Max length of the texts below the bars. */
     public static final int MAX_TEXT_LENGTH = 128;
     /** Max length of a line of the logger overlay. */
@@ -74,20 +86,57 @@ public final class EarlyLoadingText {
     }
 
     /**
-     * Replaces the {@link #PROGRESS_PLACEHOLDER} of the progress bar text.
+     * Replaces the placeholders of the progress bar text: {@link #PROGRESS_PLACEHOLDER}, {@link #PHASE_PLACEHOLDER}, {@link #STEP_PLACEHOLDER},
+     * {@link #STEPS_PLACEHOLDER} and {@link #ETA_PLACEHOLDER}. Unknown values get replaced with {@value #UNKNOWN_VALUE}.
      *
-     * @param progress The progress between 0 and 1.
+     * @param progress The progress the bar shows, between 0 and 1.
      */
     @NotNull
-    public static String formatProgressText(@Nullable String template, float progress) {
+    public static String formatProgressText(@Nullable String template, float progress, @NotNull StartupStatus status) {
         if (template == null || template.isEmpty()) {
             return "";
         }
-        if (!template.contains(PROGRESS_PLACEHOLDER)) {
+        if (template.indexOf('{') < 0) {
             return template;
         }
-        int percent = Math.round(EarlyLoadingMath.clamp(progress, 0.0f, 1.0f) * 100.0f);
-        return template.replace(PROGRESS_PLACEHOLDER, Integer.toString(percent));
+        String text = template;
+        if (text.contains(PROGRESS_PLACEHOLDER)) {
+            text = text.replace(PROGRESS_PLACEHOLDER, Integer.toString(progressPercent(progress)));
+        }
+        if (text.contains(PHASE_PLACEHOLDER)) {
+            text = text.replace(PHASE_PLACEHOLDER, status.phase().isEmpty() ? UNKNOWN_VALUE : status.phase());
+        }
+        if (text.contains(STEPS_PLACEHOLDER)) {
+            text = text.replace(STEPS_PLACEHOLDER, (status.steps() < 0) ? UNKNOWN_VALUE : Integer.toString(status.steps()));
+        }
+        if (text.contains(STEP_PLACEHOLDER)) {
+            text = text.replace(STEP_PLACEHOLDER, (status.step() < 0) ? UNKNOWN_VALUE : Integer.toString(status.step()));
+        }
+        if (text.contains(ETA_PLACEHOLDER)) {
+            text = text.replace(ETA_PLACEHOLDER, formatEta(status.etaSeconds()));
+        }
+        return text;
+    }
+
+    /** The progress in whole percent, like the progress bar text shows it. */
+    public static int progressPercent(float progress) {
+        return Math.round(EarlyLoadingMath.clamp(progress, 0.0f, 1.0f) * 100.0f);
+    }
+
+    /**
+     * Formats the remaining time like {@code 42s} or {@code 1m 05s}.
+     *
+     * @param seconds The remaining seconds, or a negative value if unknown.
+     */
+    @NotNull
+    public static String formatEta(int seconds) {
+        if (seconds < 0) {
+            return UNKNOWN_VALUE;
+        }
+        if (seconds < 60) {
+            return seconds + "s";
+        }
+        return String.format(Locale.ROOT, "%dm %02ds", seconds / 60, seconds % 60);
     }
 
     /**

@@ -3,40 +3,44 @@ package de.keksuccino.drippyloadingscreen.earlywindow.window.texture;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingCanvas;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import net.ellerton.japng.Png;
-import net.ellerton.japng.argb8888.Argb8888Bitmap;
-import net.ellerton.japng.argb8888.Argb8888BitmapSequence;
-import net.ellerton.japng.chunks.PngAnimationControl;
-import net.ellerton.japng.chunks.PngFrameControl;
 import net.ellerton.japng.error.PngException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.stb.STBImage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * Handles decoding and uploading textures (including APNGs) for the early window.
+ * Decodes images for the early window on any thread and uploads them as textures on the render thread.<br>
+ * Static images get decoded by STB. APNGs get decoded by japng and become animated textures that compose their frames on the CPU and only upload the
+ * changed region of the canvas when the frame changes, so an animation needs a single texture.
  */
 public final class EarlyWindowTextureLoader {
 
     private static final Logger LOGGER = LogManager.getLogger();
-    private static final long DEFAULT_FRAME_DURATION_NANOS = 100_000_000L;
-    private static final int APNG_DISPOSE_NONE = 0;
-    private static final int APNG_DISPOSE_BACKGROUND = 1;
-    private static final int APNG_DISPOSE_PREVIOUS = 2;
-    private static final int APNG_BLEND_OVER = 1;
+
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+    private static final int CHUNK_IDAT = 0x49444154;
+    private static final int CHUNK_IEND = 0x49454E44;
+    private static final int CHUNK_ACTL = 0x6163544C;
 
     private final Path gameDirectory;
     private final ClassLoader[] resourceLoaders;
@@ -61,46 +65,96 @@ public final class EarlyWindowTextureLoader {
         return loaders.toArray(ClassLoader[]::new);
     }
 
-    public LoadedTexture loadUserTexture(String configuredPath, boolean supportApng) {
-        Path resolved = resolveTexturePath(configuredPath);
-        if (resolved == null) {
-            return null;
-        }
-        if (supportApng) {
-            LoadedTexture animated = loadApngTexture(resolved);
-            if (animated != null) {
-                return animated;
-            }
-        }
-        return uploadTextureFromPath(resolved);
-    }
-
-    public LoadedTexture loadTextureFromBytes(byte[] data, boolean supportApng, String label) {
-        if (data == null || data.length == 0) {
-            return null;
-        }
-        if (supportApng) {
-            LoadedTexture animated = loadApngTexture(data, label);
-            if (animated != null) {
-                return animated;
-            }
-        }
-        return uploadTextureFromBytes(data, label);
-    }
-
-    public LoadedTexture loadBundledTexture(String resourcePath) {
-        if (resourcePath == null || resourcePath.isBlank()) {
-            return null;
-        }
+    /**
+     * Decodes a bundled image, like {@code assets/minecraft/textures/gui/title/mojangstudios.png}. Works on any thread.
+     *
+     * @return The image, or {@code null} if no resource loader has it or it can't get decoded.
+     */
+    public DecodedImage decodeBundled(String resourcePath) {
         byte[] data = readBundledResource(resourcePath);
         if (data == null) {
             LOGGER.warn("[DRIPPY LOADING SCREEN] Unable to locate bundled texture at {}", resourcePath);
             return null;
         }
-        return uploadTextureFromBytes(data, resourcePath);
+        return decodeImage(data, resourcePath);
     }
 
-    byte[] readBundledResource(String resourcePath) {
+    /**
+     * Decodes an image file as a static image. Works on any thread.
+     *
+     * @return The image, or {@code null} if the file can't get read or decoded.
+     */
+    public DecodedImage decodeFile(Path file) {
+        ByteBuffer encoded;
+        try {
+            encoded = readFile(file);
+        } catch (IOException ex) {
+            LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to read texture {}", file, ex);
+            return null;
+        }
+        try {
+            return decodeImage(encoded, file.toString());
+        } finally {
+            MemoryUtil.memFree(encoded);
+        }
+    }
+
+    /**
+     * Decodes a user image of the options. APNGs become animations, everything else a static image. Works on any thread.
+     *
+     * @param configuredPath A path relative to the game directory or an absolute path.
+     * @return The image, or {@code null} if the file doesn't exist or can't get decoded.
+     */
+    public DecodedTexture decodeUserTexture(String configuredPath) {
+        Path file = resolveTexturePath(configuredPath);
+        if (file == null) {
+            return null;
+        }
+        if (isAnimatedPng(file)) {
+            try (InputStream stream = new BufferedInputStream(Files.newInputStream(file))) {
+                DecodedAnimation animation = decodeApng(stream, file.toString());
+                if (animation != null) {
+                    return animation;
+                }
+            } catch (IOException ex) {
+                LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to read APNG texture {}", file, ex);
+            }
+        }
+        return decodeFile(file);
+    }
+
+    /**
+     * Decodes a user image from its encoded data. APNGs become animations, everything else a static image. Works on any thread.
+     *
+     * @return The image, or {@code null} if the data can't get decoded.
+     */
+    public DecodedTexture decodeUserTexture(byte[] data, String label) {
+        if (isAnimatedPng(data)) {
+            DecodedAnimation animation = decodeApng(new ByteArrayInputStream(data), label);
+            if (animation != null) {
+                return animation;
+            }
+        }
+        return decodeImage(data, label);
+    }
+
+    /**
+     * Uploads a decoded image as a new texture. Has to get called on the render thread, with its GL context current.<br>
+     * Closing the decoded image afterwards is up to the caller.
+     */
+    public LoadedTexture upload(DecodedTexture decoded, Filter filter) {
+        return switch (decoded) {
+            case DecodedImage image -> uploadImage(image, filter);
+            case DecodedAnimation animation -> uploadAnimation(animation, filter);
+        };
+    }
+
+    /**
+     * Reads the raw bytes of a bundled resource, searched in the resource loaders. Works on any thread.
+     *
+     * @return The bytes, or {@code null} if no resource loader has the resource.
+     */
+    public byte[] readBundledResource(String resourcePath) {
         for (ClassLoader loader : this.resourceLoaders) {
             try (InputStream stream = loader.getResourceAsStream(resourcePath)) {
                 if (stream != null) {
@@ -113,183 +167,109 @@ public final class EarlyWindowTextureLoader {
         return null;
     }
 
-    private LoadedTexture loadApngTexture(Path path) {
-        try (InputStream stream = new BufferedInputStream(Files.newInputStream(path))) {
-            return decodeApng(stream);
-        } catch (IOException | RuntimeException | PngException ex) {
-            LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to decode APNG texture {}: {}", path, ex.getMessage());
-            LOGGER.debug("[DRIPPY LOADING SCREEN] Detailed APNG decode failure for {}", path, ex);
-            return null;
+    /**
+     * If the data is an APNG, which is a PNG with an acTL chunk before its first IDAT chunk. Only reads the chunk headers until the image data starts,
+     * so it costs almost nothing compared to decoding the image.
+     */
+    static boolean isAnimatedPng(byte[] data) {
+        try {
+            return isAnimatedPng(new ByteArrayInputStream(data));
+        } catch (IOException ex) {
+            return false;
         }
     }
 
-    private LoadedTexture loadApngTexture(byte[] data, String label) {
-        try (InputStream stream = new BufferedInputStream(new ByteArrayInputStream(data))) {
-            return decodeApng(stream);
-        } catch (IOException | RuntimeException | PngException ex) {
+    private static boolean isAnimatedPng(Path file) {
+        try (InputStream stream = new BufferedInputStream(Files.newInputStream(file))) {
+            return isAnimatedPng(stream);
+        } catch (IOException ex) {
+            LOGGER.debug("[DRIPPY LOADING SCREEN] Failed to check if texture {} is an APNG", file, ex);
+            return false;
+        }
+    }
+
+    private static boolean isAnimatedPng(InputStream stream) throws IOException {
+        DataInputStream input = new DataInputStream(stream);
+        byte[] signature = input.readNBytes(PNG_SIGNATURE.length);
+        if (!Arrays.equals(signature, PNG_SIGNATURE)) {
+            return false;
+        }
+        try {
+            while (true) {
+                int length = input.readInt();
+                int type = input.readInt();
+                if (type == CHUNK_ACTL) {
+                    return true;
+                }
+                if (type == CHUNK_IDAT || type == CHUNK_IEND || length < 0) {
+                    return false;
+                }
+                // Skips the chunk data and its CRC
+                input.skipNBytes(length + 4L);
+            }
+        } catch (EOFException ex) {
+            return false;
+        }
+    }
+
+    private static DecodedAnimation decodeApng(InputStream stream, String label) {
+        try {
+            return DecodedAnimation.fromSequence(Png.readArgb8888BitmapSequence(stream));
+        } catch (PngException | RuntimeException ex) {
             LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to decode APNG texture {}: {}", label, ex.getMessage());
             LOGGER.debug("[DRIPPY LOADING SCREEN] Detailed APNG decode failure for {}", label, ex);
             return null;
         }
     }
 
-    private LoadedTexture uploadApngSequence(Argb8888BitmapSequence sequence) {
-        int width = Math.max(1, sequence.header.width);
-        int height = Math.max(1, sequence.header.height);
-        List<TextureFrame> frames = new ArrayList<>();
-        int[] working = new int[width * height];
-        if (sequence.hasDefaultImage() && sequence.defaultImage != null) {
-            int[] defaultPixels = sequence.defaultImage.getPixelArray();
-            System.arraycopy(defaultPixels, 0, working, 0, Math.min(defaultPixels.length, working.length));
-            frames.add(createFrameFromPixels(working, width, height, DEFAULT_FRAME_DURATION_NANOS));
-        }
-        List<Argb8888BitmapSequence.Frame> animationFrames = sequence.getAnimationFrames();
-        if (animationFrames == null || animationFrames.isEmpty()) {
-            if (frames.isEmpty()) {
-                return null;
-            }
-            TextureFrame single = frames.get(0);
-            return LoadedTexture.singleFrame(single.textureId(), width, height);
-        }
-        for (Argb8888BitmapSequence.Frame frame : animationFrames) {
-            PngFrameControl control = frame.control;
-            if (control == null || frame.bitmap == null) {
-                continue;
-            }
-            int[] snapshot = control.disposeOp == APNG_DISPOSE_PREVIOUS ? Arrays.copyOf(working, working.length) : null;
-            blendFrameOnto(working, frame.bitmap, control, width, height);
-            long duration = toFrameDurationNanos(control.getDelayMilliseconds());
-            frames.add(createFrameFromPixels(working, width, height, duration));
-            applyDisposal(working, snapshot, control, width, height);
-        }
-        if (frames.isEmpty()) {
+    private static DecodedImage decodeImage(byte[] data, String label) {
+        if (data.length == 0) {
+            LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to decode texture {}: it has no data", label);
             return null;
         }
-        if (frames.size() == 1) {
-            TextureFrame single = frames.get(0);
-            return LoadedTexture.singleFrame(single.textureId(), width, height);
-        }
-        int loopCount = extractLoopCount(sequence.getAnimationControl());
-        return LoadedTexture.animated(frames, width, height, loopCount);
-    }
-
-    private void blendFrameOnto(int[] canvas, Argb8888Bitmap bitmap, PngFrameControl control, int canvasWidth, int canvasHeight) {
-        int destX = clampInt(control.xOffset, 0, Math.max(0, canvasWidth - 1));
-        int destY = clampInt(control.yOffset, 0, Math.max(0, canvasHeight - 1));
-        int availableWidth = canvasWidth - destX;
-        int availableHeight = canvasHeight - destY;
-        int copyWidth = Math.min(Math.min(bitmap.getWidth(), control.width), Math.max(0, availableWidth));
-        int copyHeight = Math.min(Math.min(bitmap.getHeight(), control.height), Math.max(0, availableHeight));
-        if (copyWidth <= 0 || copyHeight <= 0) {
-            return;
-        }
-        int[] srcPixels = bitmap.getPixelArray();
-        int srcStride = bitmap.getWidth();
-        boolean blendOver = control.blendOp == APNG_BLEND_OVER;
-        for (int row = 0; row < copyHeight; row++) {
-            int destIndex = (destY + row) * canvasWidth + destX;
-            int srcIndex = row * srcStride;
-            for (int col = 0; col < copyWidth; col++) {
-                int srcPixel = srcPixels[srcIndex + col];
-                if (!blendOver) {
-                    canvas[destIndex + col] = srcPixel;
-                } else {
-                    canvas[destIndex + col] = blendOver(canvas[destIndex + col], srcPixel);
-                }
-            }
-        }
-    }
-
-    private void applyDisposal(int[] canvas, int[] previous, PngFrameControl control, int canvasWidth, int canvasHeight) {
-        if (control.disposeOp == APNG_DISPOSE_NONE) {
-            return;
-        }
-        int destX = clampInt(control.xOffset, 0, Math.max(0, canvasWidth - 1));
-        int destY = clampInt(control.yOffset, 0, Math.max(0, canvasHeight - 1));
-        int regionWidth = Math.min(control.width, Math.max(0, canvasWidth - destX));
-        int regionHeight = Math.min(control.height, Math.max(0, canvasHeight - destY));
-        if (regionWidth <= 0 || regionHeight <= 0) {
-            return;
-        }
-        if (control.disposeOp == APNG_DISPOSE_BACKGROUND) {
-            for (int row = 0; row < regionHeight; row++) {
-                int index = (destY + row) * canvasWidth + destX;
-                Arrays.fill(canvas, index, index + regionWidth, 0);
-            }
-        } else if (control.disposeOp == APNG_DISPOSE_PREVIOUS && previous != null) {
-            for (int row = 0; row < regionHeight; row++) {
-                int index = (destY + row) * canvasWidth + destX;
-                System.arraycopy(previous, index, canvas, index, regionWidth);
-            }
-        }
-    }
-
-    private long toFrameDurationNanos(int delayMs) {
-        long clamped = Math.max(0, delayMs);
-        if (clamped == 0) {
-            return DEFAULT_FRAME_DURATION_NANOS;
-        }
-        return clamped * 1_000_000L;
-    }
-
-    private TextureFrame createFrameFromPixels(int[] pixels, int width, int height, long durationNanos) {
-        int[] snapshot = Arrays.copyOf(pixels, pixels.length);
-        ByteBuffer buffer = toRgbaBuffer(snapshot);
+        ByteBuffer encoded = MemoryUtil.memAlloc(data.length);
         try {
-            int textureId = createGlTexture(buffer, width, height);
-            long sanitizedDuration = durationNanos <= 0 ? DEFAULT_FRAME_DURATION_NANOS : durationNanos;
-            return new TextureFrame(textureId, sanitizedDuration);
+            encoded.put(data).flip();
+            return decodeImage(encoded, label);
         } finally {
-            MemoryUtil.memFree(buffer);
+            MemoryUtil.memFree(encoded);
         }
     }
 
-    private ByteBuffer toRgbaBuffer(int[] argbPixels) {
-        ByteBuffer buffer = MemoryUtil.memAlloc(argbPixels.length * 4);
-        for (int pixel : argbPixels) {
-            buffer.put((byte) ((pixel >> 16) & 0xFF));
-            buffer.put((byte) ((pixel >> 8) & 0xFF));
-            buffer.put((byte) (pixel & 0xFF));
-            buffer.put((byte) ((pixel >>> 24) & 0xFF));
+    private static DecodedImage decodeImage(ByteBuffer encoded, String label) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            IntBuffer width = stack.mallocInt(1);
+            IntBuffer height = stack.mallocInt(1);
+            IntBuffer channels = stack.mallocInt(1);
+            ByteBuffer pixels = STBImage.stbi_load_from_memory(encoded, width, height, channels, 4);
+            if (pixels == null) {
+                LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to decode texture {}: {}", label, STBImage.stbi_failure_reason());
+                return null;
+            }
+            return new DecodedImage(width.get(0), height.get(0), pixels);
         }
-        buffer.flip();
-        return buffer;
     }
 
-    private int extractLoopCount(PngAnimationControl control) {
-        if (control == null) {
-            return -1;
+    /**
+     * Reads the file straight into native memory, where STB needs it. The caller has to free the buffer.
+     */
+    private static ByteBuffer readFile(Path file) throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            long size = channel.size();
+            if (size <= 0 || size > Integer.MAX_VALUE) {
+                throw new IOException("Unsupported file size of " + size + " bytes");
+            }
+            ByteBuffer buffer = MemoryUtil.memAlloc((int) size);
+            try {
+                while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
+                    // Reads until the buffer is full or the file ends
+                }
+                return buffer.flip();
+            } catch (IOException ex) {
+                MemoryUtil.memFree(buffer);
+                throw ex;
+            }
         }
-        return control.loopForever() ? -1 : Math.max(1, control.numPlays);
-    }
-
-    private int blendOver(int dstPixel, int srcPixel) {
-        int srcAlpha = (srcPixel >>> 24) & 0xFF;
-        if (srcAlpha == 0) {
-            return dstPixel;
-        }
-        int dstAlpha = (dstPixel >>> 24) & 0xFF;
-        float srcA = srcAlpha / 255.0f;
-        float dstA = dstAlpha / 255.0f;
-        float outA = srcA + dstA * (1.0f - srcA);
-        if (outA <= 0.0f) {
-            return 0;
-        }
-        int srcR = (srcPixel >>> 16) & 0xFF;
-        int srcG = (srcPixel >>> 8) & 0xFF;
-        int srcB = srcPixel & 0xFF;
-        int dstR = (dstPixel >>> 16) & 0xFF;
-        int dstG = (dstPixel >>> 8) & 0xFF;
-        int dstB = dstPixel & 0xFF;
-        int outR = clampChannel((int) Math.round((srcR * srcA + dstR * dstA * (1.0f - srcA)) / outA));
-        int outG = clampChannel((int) Math.round((srcG * srcA + dstG * dstA * (1.0f - srcA)) / outA));
-        int outB = clampChannel((int) Math.round((srcB * srcA + dstB * dstA * (1.0f - srcA)) / outA));
-        int outAlpha = clampChannel((int) Math.round(outA * 255.0f));
-        return (outAlpha << 24) | (outR << 16) | (outG << 8) | outB;
-    }
-
-    private int clampChannel(int value) {
-        return Math.max(0, Math.min(255, value));
     }
 
     private Path resolveTexturePath(String configuredPath) {
@@ -316,107 +296,94 @@ public final class EarlyWindowTextureLoader {
         }
     }
 
-    private LoadedTexture decodeApng(InputStream stream) throws IOException, PngException {
-        Argb8888BitmapSequence sequence = Png.readArgb8888BitmapSequence(stream);
-        if (sequence == null || !sequence.isAnimated()) {
-            return null;
-        }
-        return uploadApngSequence(sequence);
+    private static LoadedTexture uploadImage(DecodedImage image, Filter filter) {
+        int textureId = createTexture(filter);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, image.width(), image.height(), 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, image.pixels());
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        return new LoadedTexture(textureId, image.width(), image.height(), null, null);
     }
 
-    private LoadedTexture uploadTextureFromPath(Path path) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            var width = stack.mallocInt(1);
-            var height = stack.mallocInt(1);
-            var channels = stack.mallocInt(1);
-            ByteBuffer image = STBImage.stbi_load(path.toString(), width, height, channels, 4);
-            if (image == null) {
-                LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to decode texture {}: {}", path, STBImage.stbi_failure_reason());
-                return null;
-            }
-            try {
-                int textureId = createGlTexture(image, width.get(0), height.get(0));
-                return LoadedTexture.singleFrame(textureId, width.get(0), height.get(0));
-            } finally {
-                STBImage.stbi_image_free(image);
-            }
+    /**
+     * The canvas holds ARGB ints, which GL reads as {@link GL12#GL_BGRA} with {@link GL12#GL_UNSIGNED_INT_8_8_8_8_REV} on every platform, so the pixels
+     * get uploaded straight from the canvas, without converting or copying them first.
+     */
+    private static LoadedTexture uploadAnimation(DecodedAnimation animation, Filter filter) {
+        AnimationCompositor compositor = new AnimationCompositor(animation);
+        compositor.composeTo(0, 0);
+        compositor.clearChangedRegion();
+        int textureId = createTexture(filter);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, animation.width(), animation.height(), 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, compositor.canvas());
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        if (animation.frameCount() == 1) {
+            return new LoadedTexture(textureId, animation.width(), animation.height(), null, null);
         }
+        return new LoadedTexture(textureId, animation.width(), animation.height(), compositor, new AnimationPlayback(animation.frameDurationsNanos(), animation.loopLimit()));
     }
 
-    private LoadedTexture uploadTextureFromBytes(byte[] data, String label) {
-        ByteBuffer buffer = MemoryUtil.memAlloc(data.length);
-        buffer.put(data).flip();
-        try {
-            return decodeTexture(buffer, label);
-        } finally {
-            MemoryUtil.memFree(buffer);
-        }
-    }
-
-    private int createGlTexture(ByteBuffer image, int width, int height) {
+    /**
+     * Creates a texture and leaves it bound. Clamping keeps the edges clean, because some elements get drawn with UVs slightly outside 0 to 1.
+     */
+    private static int createTexture(Filter filter) {
         int textureId = GL11.glGenTextures();
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, width, height, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, image);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter.glFilter);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, filter.glFilter);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
         return textureId;
     }
 
-    private LoadedTexture decodeTexture(ByteBuffer buffer, String label) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            var width = stack.mallocInt(1);
-            var height = stack.mallocInt(1);
-            var channels = stack.mallocInt(1);
-            ByteBuffer image = STBImage.stbi_load_from_memory(buffer, width, height, channels, 4);
-            if (image == null) {
-                LOGGER.warn("[DRIPPY LOADING SCREEN] Failed to decode texture {}: {}", label, STBImage.stbi_failure_reason());
-                return null;
-            }
-            try {
-                int textureId = createGlTexture(image, width.get(0), height.get(0));
-                return LoadedTexture.singleFrame(textureId, width.get(0), height.get(0));
-            } finally {
-                STBImage.stbi_image_free(image);
-            }
-        }
+    /**
+     * Uploads the changed region of the canvas, reading it straight out of the canvas array through the unpack row length and skip settings.
+     */
+    private static void uploadChangedRegion(int textureId, AnimationCompositor compositor) {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
+        GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, compositor.canvasWidth());
+        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, compositor.changedX());
+        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, compositor.changedY());
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, compositor.changedX(), compositor.changedY(), compositor.changedWidth(), compositor.changedHeight(), GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, compositor.canvas());
+        GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
+        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        compositor.clearChangedRegion();
     }
 
-    private int clampInt(int value, int min, int max) {
-        if (max < min) {
-            return min;
+    /**
+     * How a texture gets scaled.
+     */
+    public enum Filter {
+
+        /** Sharp pixels. User images use this, like FancyMenu does for the same images. */
+        NEAREST(GL11.GL_NEAREST),
+        /** Smooth scaling, like Minecraft uses for the Mojang Studios logo. */
+        LINEAR(GL11.GL_LINEAR);
+
+        private final int glFilter;
+
+        Filter(int glFilter) {
+            this.glFilter = glFilter;
         }
-        return Math.max(min, Math.min(value, max));
+
     }
 
+    /**
+     * A texture of the early window. Animated textures play from the first time they get drawn.
+     */
     public static final class LoadedTexture implements EarlyLoadingCanvas.Texture {
-        private final TextureFrame[] frames;
+
+        private final int textureId;
         private final int width;
         private final int height;
-        private final boolean loopsForever;
-        private final int loopLimit;
-        private final boolean animated;
-        private int currentFrameIndex;
-        private long frameStartedAtNanos;
-        private int completedLoops;
-        private boolean animationFinished;
+        private AnimationCompositor compositor;
+        private AnimationPlayback playback;
 
-        private LoadedTexture(TextureFrame[] frames, int width, int height, int loopLimit) {
-            this.frames = frames;
+        private LoadedTexture(int textureId, int width, int height, AnimationCompositor compositor, AnimationPlayback playback) {
+            this.textureId = textureId;
             this.width = width;
             this.height = height;
-            this.loopLimit = Math.max(0, loopLimit);
-            this.loopsForever = loopLimit <= 0;
-            this.animated = frames.length > 1;
-        }
-
-        private static LoadedTexture singleFrame(int textureId, int width, int height) {
-            return new LoadedTexture(new TextureFrame[]{new TextureFrame(textureId, 0L)}, width, height, 0);
-        }
-
-        private static LoadedTexture animated(List<TextureFrame> frameList, int width, int height, int loopLimit) {
-            TextureFrame[] array = frameList.toArray(TextureFrame[]::new);
-            return new LoadedTexture(array, width, height, loopLimit);
+            this.compositor = compositor;
+            this.playback = playback;
         }
 
         @Override
@@ -429,60 +396,37 @@ public final class EarlyWindowTextureLoader {
             return this.height;
         }
 
+        /**
+         * The GL texture, showing the frame of the given time. Has to get called on the render thread, because animated textures upload their new frame here.
+         */
         public int currentTextureId(long nowNanos) {
-            if (this.frames.length == 0) {
-                return 0;
+            if (this.playback != null) {
+                updateAnimation(nowNanos);
             }
-            if (!this.animated || this.animationFinished) {
-                if (this.frameStartedAtNanos == 0L) {
-                    this.frameStartedAtNanos = nowNanos;
-                }
-                return this.frames[this.currentFrameIndex].textureId();
-            }
-            if (this.frameStartedAtNanos == 0L) {
-                this.frameStartedAtNanos = nowNanos;
-                return this.frames[this.currentFrameIndex].textureId();
-            }
-            long frameDuration = frameDuration(this.frames[this.currentFrameIndex]);
-            while ((nowNanos - this.frameStartedAtNanos) >= frameDuration && !this.animationFinished) {
-                this.frameStartedAtNanos += frameDuration;
-                advanceFrame();
-                frameDuration = frameDuration(this.frames[this.currentFrameIndex]);
-            }
-            return this.frames[this.currentFrameIndex].textureId();
+            return this.textureId;
         }
 
-        private long frameDuration(TextureFrame frame) {
-            long duration = frame.durationNanos();
-            return duration <= 0 ? DEFAULT_FRAME_DURATION_NANOS : duration;
-        }
-
-        private void advanceFrame() {
-            if (this.frames.length <= 1) {
-                return;
+        private void updateAnimation(long nowNanos) {
+            this.playback.update(nowNanos);
+            if (this.compositor.composeTo(this.playback.play(), this.playback.frameIndex())) {
+                uploadChangedRegion(this.textureId, this.compositor);
             }
-            this.currentFrameIndex++;
-            if (this.currentFrameIndex >= this.frames.length) {
-                if (this.loopsForever) {
-                    this.currentFrameIndex = 0;
-                } else {
-                    this.completedLoops++;
-                    if (this.completedLoops >= this.loopLimit) {
-                        this.animationFinished = true;
-                        this.currentFrameIndex = this.frames.length - 1;
-                    } else {
-                        this.currentFrameIndex = 0;
-                    }
-                }
+            // The last frame stays in the texture, so the frames and the canvas aren't needed anymore
+            if (this.playback.isFinished()) {
+                this.compositor = null;
+                this.playback = null;
             }
         }
 
+        /**
+         * Deletes the GL texture. Has to get called on the render thread.
+         */
         public void delete() {
-            for (TextureFrame frame : this.frames) {
-                GL11.glDeleteTextures(frame.textureId());
-            }
+            GL11.glDeleteTextures(this.textureId);
+            this.compositor = null;
+            this.playback = null;
         }
+
     }
 
-    private record TextureFrame(int textureId, long durationNanos) {}
 }
