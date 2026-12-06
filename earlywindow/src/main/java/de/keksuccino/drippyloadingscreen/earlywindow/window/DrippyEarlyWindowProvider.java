@@ -14,7 +14,9 @@ import de.keksuccino.drippyloadingscreen.earlyshared.util.EarlyLoadingColors;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.config.EarlyWindowLaunchSize;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.offscreen.EarlyWindowFrameCapture;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.offscreen.EarlyWindowOffscreenMode;
+import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.DecodedTexture;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader;
+import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader.Filter;
 import de.keksuccino.drippyloadingscreen.earlywindow.window.texture.EarlyWindowTextureLoader.LoadedTexture;
 import java.io.IOException;
 import java.net.URI;
@@ -512,7 +514,8 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         }
         TexturePathOrigin logoOrigin = loadConfiguredTexture(this.options.logo().texturePath(), texture -> this.textures.setLogo(texture, false), "logo texture");
         if (this.textures.logo() == null && logoOrigin != TexturePathOrigin.REMOTE) {
-            this.textures.setLogo(this.textureLoader.loadBundledTexture(MOJANG_LOGO_PATH), true);
+            // Minecraft renders this logo smoothly scaled
+            this.textures.setLogo(upload(this.textureLoader.decodeBundled(MOJANG_LOGO_PATH), Filter.LINEAR), true);
         }
         loadConfiguredTexture(this.options.backgroundTexturePath(), this.textures::setBackground, "background texture");
         loadConfiguredTexture(this.options.bar().backgroundTexturePath(), this.textures::setBarBackground, "bar background texture");
@@ -541,8 +544,20 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
             enqueueWebTexture(configuredPath, setter, label);
             return TexturePathOrigin.REMOTE;
         }
-        setter.accept(this.textureLoader.loadUserTexture(configuredPath, true));
+        setter.accept(upload(this.textureLoader.decodeUserTexture(configuredPath), Filter.NEAREST));
         return TexturePathOrigin.LOCAL;
+    }
+
+    /**
+     * Uploads the decoded texture and frees its decoded pixels, or returns {@code null} if there is no decoded texture.
+     */
+    private LoadedTexture upload(DecodedTexture decoded, Filter filter) {
+        if (decoded == null) {
+            return null;
+        }
+        try (decoded) {
+            return this.textureLoader.upload(decoded, filter);
+        }
     }
 
     private void cleanupTextures() {
@@ -637,7 +652,7 @@ public class DrippyEarlyWindowProvider implements ImmediateWindowProvider {
         PendingTextureUpload pending;
         while ((pending = this.pendingWebTextures.poll()) != null) {
             try {
-                LoadedTexture texture = this.textureLoader.loadTextureFromBytes(pending.data(), true, pending.label());
+                LoadedTexture texture = upload(this.textureLoader.decodeUserTexture(pending.data(), pending.label()), Filter.NEAREST);
                 if (texture != null) {
                     pending.setter().accept(texture);
                 }
