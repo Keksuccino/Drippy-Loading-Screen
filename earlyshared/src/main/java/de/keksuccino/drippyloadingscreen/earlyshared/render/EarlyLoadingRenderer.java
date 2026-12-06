@@ -9,8 +9,8 @@ import de.keksuccino.drippyloadingscreen.earlyshared.options.EarlyLoadingOptions
 import de.keksuccino.drippyloadingscreen.earlyshared.options.WatermarkCorner;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingLayout.Rect;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingLayout.Viewport;
+import de.keksuccino.drippyloadingscreen.earlyshared.startup.StartupStatus;
 import de.keksuccino.drippyloadingscreen.earlyshared.util.EarlyLoadingColors;
-import de.keksuccino.drippyloadingscreen.earlyshared.util.EarlyLoadingMath;
 import de.keksuccino.drippyloadingscreen.earlyshared.util.EarlyLoadingText;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -27,9 +27,9 @@ import java.util.List;
  */
 public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> implements AutoCloseable {
 
-    private static final float INDETERMINATE_SEGMENT_WIDTH = 0.3f;
     private static final float USAGE_FOLLOW_SPEED = 6.0f;
     private static final float MIN_LOGGER_LINE_OPACITY = 0.01f;
+    private static final int LOGGER_LINE_SPACING = 1;
     /** Overlap of both halves of the Mojang Studios logo, the same as in Minecraft's loading screen. */
     private static final float MOJANG_LOGO_U_OVERLAP = 0.0625f;
     /** The memory indicator gets rendered first, so the CPU indicator is on top when both overlap. */
@@ -37,12 +37,9 @@ public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> im
 
     private final EnumMap<UsageIndicatorType, UsageIndicatorState> usageIndicatorStates = new EnumMap<>(UsageIndicatorType.class);
     private final List<LoggerLine> loggerLines = new ArrayList<>(EarlyLoadingLayout.LOGGER_MAX_VISIBLE_LINES);
+    private final BarText barText = new BarText();
     @Nullable
     private SystemUsageSampler usageSampler;
-    @Nullable
-    private String barTextTemplate;
-    private int barTextPercent = -1;
-    private String barText = "";
     private long lastFrameNanos;
 
     public EarlyLoadingRenderer() {
@@ -101,7 +98,7 @@ public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> im
             return;
         }
         // Minecraft's logo texture has the left half of the logo stacked on top of the right half
-        float leftWidth = rect.width() * 0.5f;
+        int leftWidth = (int) rect.width() / 2;
         float margin = MOJANG_LOGO_U_OVERLAP / Math.max(1.0f, texture.width());
         canvas.texture(texture, rect.x(), rect.y(), leftWidth, rect.height(), -margin, 0.0f, 1.0f - margin, 0.5f);
         canvas.texture(texture, rect.x() + leftWidth, rect.y(), rect.width() - leftWidth, rect.height(), margin, 0.5f, 1.0f + margin, 1.0f);
@@ -113,60 +110,62 @@ public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> im
             return;
         }
         Rect rect = layout.bar();
-        T backgroundTexture = frame.textures().barBackground();
-        T progressTexture = frame.textures().barProgress();
-        // Without any bar image, the bar looks like the one of Minecraft's loading screen
-        boolean vanillaBar = (backgroundTexture == null) && (progressTexture == null);
-        FrameMetrics metrics = FrameMetrics.of(rect, layout.pixelScale());
-        if (backgroundTexture != null) {
-            canvas.texture(backgroundTexture, rect.x(), rect.y(), rect.width(), rect.height(), 0.0f, 0.0f, 1.0f, 1.0f);
-        } else {
-            if (!vanillaBar) {
-                canvas.fill(rect.x(), rect.y(), rect.width(), rect.height(), EarlyLoadingColors.multiplyAlpha(EarlyLoadingColors.scaleBrightness(frame.backgroundColor() | 0xFF000000, 0.5f), 0.9f));
-            }
-            drawFrame(canvas, rect, metrics.border(), options.frameColor());
-        }
-
-        EarlyLoadingProgress progress = frame.progress();
-        if (progress.isIndeterminate()) {
-            float start = progress.indeterminateOffset();
-            float end = start + INDETERMINATE_SEGMENT_WIDTH;
-            drawBarSegment(canvas, rect, start, Math.min(1.0f, end), progressTexture, vanillaBar, metrics, options.fillColor());
-            if (end > 1.0f) {
-                drawBarSegment(canvas, rect, 0.0f, end - 1.0f, progressTexture, vanillaBar, metrics, options.fillColor());
-            }
-        } else {
-            drawBarSegment(canvas, rect, 0.0f, progress.displayedProgress(), progressTexture, vanillaBar, metrics, options.fillColor());
-        }
-
+        float progress = frame.progress().displayedProgress();
+        drawBar(canvas, rect, progress, frame.textures().barBackground(), frame.textures().barProgress(), options.frameColor(), options.fillColor());
         if (options.showText()) {
-            int percent = Math.round(progress.displayedProgress() * 100.0f);
-            // The text only changes with the percent, so it doesn't get rebuilt every frame
-            if (percent != this.barTextPercent || !options.text().equals(this.barTextTemplate)) {
-                this.barTextPercent = percent;
-                this.barTextTemplate = options.text();
-                this.barText = EarlyLoadingText.sanitize(EarlyLoadingText.formatProgressText(options.text(), progress.displayedProgress()));
-            }
-            layout.barText = drawTextBelow(canvas, layout, rect, this.barText, options.textScale(), options.textColor());
+            layout.barText = drawTextBelow(canvas, layout, rect, this.barText.get(options.text(), progress, frame.status()), options.textScale(), options.textColor());
         }
     }
 
-    private void drawBarSegment(EarlyLoadingCanvas<T> canvas, Rect rect, float start, float end, @Nullable T progressTexture, boolean vanillaBar, FrameMetrics metrics, int fillColor) {
-        if (end <= start) {
+    /**
+     * Draws a bar. Without a background image, it looks exactly like the progress bar of Minecraft's loading screen: a frame of one pixel with rounded
+     * corners, a gap of one pixel, and the fill inside of it.
+     *
+     * @param fillTexture Gets cut at the progress instead of squished.
+     */
+    private void drawBar(EarlyLoadingCanvas<T> canvas, Rect rect, float progress, @Nullable T backgroundTexture, @Nullable T fillTexture, int frameColor, int fillColor) {
+        int x0 = (int) rect.x();
+        int y0 = (int) rect.y();
+        int x1 = (int) rect.right();
+        int y1 = (int) rect.bottom();
+        int width = x1 - x0;
+        if (backgroundTexture != null) {
+            canvas.texture(backgroundTexture, x0, y0, width, y1 - y0, 0.0f, 0.0f, 1.0f, 1.0f);
+            int filled = Math.round(width * progress);
+            if (filled > 0 && fillTexture != null) {
+                canvas.texture(fillTexture, x0, y0, filled, y1 - y0, 0.0f, 0.0f, filled / (float) width, 1.0f);
+            } else if (filled > 0) {
+                canvas.fill(x0, y0, filled, y1 - y0, fillColor);
+            }
             return;
         }
-        if (progressTexture != null) {
-            canvas.texture(progressTexture, rect.x() + rect.width() * start, rect.y(), rect.width() * (end - start), rect.height(), start, 0.0f, end, 1.0f);
-        } else if (vanillaBar) {
-            // The fill of the Vanilla-like bar sits inside its frame
-            float innerWidth = Math.max(0.0f, rect.width() - metrics.horizontalInset() * 2.0f);
-            float innerHeight = Math.max(0.0f, rect.height() - metrics.verticalInset() * 2.0f);
-            float segmentWidth = innerWidth * (end - start);
-            if (segmentWidth > 0.0f && innerHeight > 0.0f) {
-                canvas.fill(rect.x() + metrics.horizontalInset() + innerWidth * start, rect.y() + metrics.verticalInset(), segmentWidth, innerHeight, fillColor);
+        // The exact math of LoadingOverlay#extractProgressBar
+        int fillRight = x0 + (int) Math.ceil((width - 2) * progress);
+        if (fillTexture != null) {
+            int innerWidth = width - 4;
+            int filled = fillRight - (x0 + 2);
+            if (filled > 0 && innerWidth > 0) {
+                canvas.texture(fillTexture, x0 + 2, y0 + 2, filled, y1 - y0 - 4, 0.0f, 0.0f, Math.min(1.0f, filled / (float) innerWidth), 1.0f);
             }
         } else {
-            canvas.fill(rect.x() + rect.width() * start, rect.y(), rect.width() * (end - start), rect.height(), fillColor);
+            fillArea(canvas, x0 + 2, y0 + 2, fillRight, y1 - 2, fillColor);
+        }
+        fillArea(canvas, x0 + 1, y0, x1 - 1, y0 + 1, frameColor);
+        fillArea(canvas, x0 + 1, y1, x1 - 1, y1 - 1, frameColor);
+        fillArea(canvas, x0, y0, x0 + 1, y1, frameColor);
+        fillArea(canvas, x1, y0, x1 - 1, y1, frameColor);
+    }
+
+    /**
+     * Fills the area between two corners like Minecraft's {@code GuiGraphics#fill}, which also accepts the corners in reverse order.
+     */
+    private void fillArea(EarlyLoadingCanvas<T> canvas, int xA, int yA, int xB, int yB, int color) {
+        int left = Math.min(xA, xB);
+        int top = Math.min(yA, yB);
+        int right = Math.max(xA, xB);
+        int bottom = Math.max(yA, yB);
+        if (right > left && bottom > top) {
+            canvas.fill(left, top, right - left, bottom - top, color);
         }
     }
 
@@ -202,22 +201,9 @@ public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> im
         UsageIndicatorState state = this.usageIndicatorStates.get(type);
         float targetUsage = Math.max(0.0f, type.usage(snapshot));
         state.displayedUsage += (targetUsage - state.displayedUsage) * Math.min(1.0f, deltaSeconds * USAGE_FOLLOW_SPEED);
-        float usage = EarlyLoadingMath.clamp(state.displayedUsage, 0.0f, 1.0f);
-
+        float usage = Math.max(0.0f, Math.min(1.0f, state.displayedUsage));
         Rect rect = layout.usageIndicator(type);
-        T background = frame.textures().usageIndicatorBackground(type);
-        T fill = frame.textures().usageIndicatorFill(type);
-        if (background != null) {
-            canvas.texture(background, rect.x(), rect.y(), rect.width(), rect.height(), 0.0f, 0.0f, 1.0f, 1.0f);
-            drawUsageFill(canvas, options, fill, rect.x(), rect.y(), rect.width(), rect.height(), usage);
-        } else {
-            // Without a background image, the bar gets a Vanilla-like frame and the fill sits inside of it
-            float smallestSide = Math.min(rect.width(), rect.height());
-            float border = Math.min(Math.max(1.0f, layout.uiScale()), smallestSide / 2.0f);
-            float inset = Math.min(border * 2.0f, Math.max(0.0f, (smallestSide - 1.0f) / 2.0f));
-            drawFrame(canvas, rect, border, options.frameColor());
-            drawUsageFill(canvas, options, fill, rect.x() + inset, rect.y() + inset, rect.width() - inset * 2.0f, rect.height() - inset * 2.0f, usage);
-        }
+        drawBar(canvas, rect, usage, frame.textures().usageIndicatorBackground(type), frame.textures().usageIndicatorFill(type), options.frameColor(), options.fillColor(usage));
 
         // No text until the first sample is done, so the text doesn't show unknown values for the first frames
         if (snapshot == UsageSnapshot.UNKNOWN) {
@@ -232,18 +218,6 @@ public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> im
         Rect textRect = drawTextBelow(canvas, layout, rect, state.text, options.textScale(), options.textColor());
         if (textRect != null) {
             layout.usageIndicatorTexts.put(type, textRect);
-        }
-    }
-
-    private void drawUsageFill(EarlyLoadingCanvas<T> canvas, UsageIndicatorOptions options, @Nullable T fillTexture, float x, float y, float width, float height, float usage) {
-        float fillWidth = width * usage;
-        if (fillWidth <= 0.0f || height <= 0.0f) {
-            return;
-        }
-        if (fillTexture != null) {
-            canvas.texture(fillTexture, x, y, fillWidth, height, 0.0f, 0.0f, usage, 1.0f);
-        } else {
-            canvas.fill(x, y, fillWidth, height, options.fillColor(usage));
         }
     }
 
@@ -267,17 +241,16 @@ public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> im
         if (this.loggerLines.isEmpty()) {
             return;
         }
-        float scale = layout.loggerTextScale();
-        float lineHeight = layout.loggerLineHeight();
-        float margin = EarlyLoadingLayout.LOGGER_MARGIN * scale;
+        float scale = layout.textScale(frame.options().logger().textScale());
+        float lineHeight = (canvas.lineHeight() + LOGGER_LINE_SPACING) * scale;
         float x = layout.loggerX();
         // Lines grow upwards from the bottom of the logger, with the newest line at the bottom
-        float top = Math.max(margin, layout.loggerBottom() - this.loggerLines.size() * lineHeight);
+        float top = layout.loggerBottom() - this.loggerLines.size() * lineHeight;
         float widestLine = 0.0f;
         int textColor = frame.options().logger().textColor();
         for (int i = 0; i < this.loggerLines.size(); i++) {
             LoggerLine line = this.loggerLines.get(this.loggerLines.size() - 1 - i);
-            canvas.text(line.text(), x, top + i * lineHeight, scale, EarlyLoadingColors.multiplyAlpha(textColor, line.opacity()));
+            canvas.text(line.text(), x, layout.snap(top + i * lineHeight), scale, EarlyLoadingColors.multiplyAlpha(textColor, line.opacity()));
             widestLine = Math.max(widestLine, canvas.textWidth(line.text()) * scale);
         }
         float areaHeight = EarlyLoadingLayout.LOGGER_MAX_VISIBLE_LINES * lineHeight;
@@ -294,20 +267,12 @@ public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> im
         if (text.isEmpty()) {
             return null;
         }
-        float scale = layout.textScale() * textScale;
+        float scale = layout.textScale(textScale);
         float textWidth = canvas.textWidth(text) * scale;
-        float x = element.x() + element.width() / 2.0f - textWidth / 2.0f;
-        float y = element.bottom() + EarlyLoadingLayout.TEXT_SPACING * layout.uiScale();
+        float x = layout.snap(element.centerX() - textWidth / 2.0f);
+        float y = element.bottom() + EarlyLoadingLayout.TEXT_SPACING;
         canvas.text(text, x, y, scale, color);
         return new Rect(x, y, textWidth, canvas.lineHeight() * scale);
-    }
-
-    private void drawFrame(EarlyLoadingCanvas<T> canvas, Rect rect, float border, int color) {
-        float innerWidth = Math.max(0.0f, rect.width() - border * 2.0f);
-        canvas.fill(rect.x(), rect.y(), border, rect.height(), color);
-        canvas.fill(rect.right() - border, rect.y(), border, rect.height(), color);
-        canvas.fill(rect.x() + border, rect.y(), innerWidth, border, color);
-        canvas.fill(rect.x() + border, rect.bottom() - border, innerWidth, border, color);
     }
 
     /**
@@ -325,10 +290,11 @@ public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> im
      * Everything one frame of the early window gets rendered from.
      *
      * @param backgroundColor The ARGB color behind everything, see {@link EarlyLoadingOptions#backgroundColor(boolean)}.
+     * @param status What is known about the game start, for the placeholders of the progress bar text.
      * @param loggerMessages The latest messages for the logger overlay, the newest first.
      * @param preview If the frame is for the editor preview. The preview also renders hidden elements, so they stay editable.
      */
-    public record Frame<T extends EarlyLoadingCanvas.Texture>(@NotNull EarlyLoadingOptions options, @NotNull Viewport viewport, @NotNull EarlyLoadingTextures<T> textures, int backgroundColor, @NotNull EarlyLoadingProgress progress, @NotNull List<LoggerMessage> loggerMessages, boolean preview, long frameNanos) {
+    public record Frame<T extends EarlyLoadingCanvas.Texture>(@NotNull EarlyLoadingOptions options, @NotNull Viewport viewport, @NotNull EarlyLoadingTextures<T> textures, int backgroundColor, @NotNull EarlyLoadingProgress progress, @NotNull StartupStatus status, @NotNull List<LoggerMessage> loggerMessages, boolean preview, long frameNanos) {
     }
 
     /**
@@ -341,25 +307,31 @@ public final class EarlyLoadingRenderer<T extends EarlyLoadingCanvas.Texture> im
     }
 
     /**
-     * Thickness of the frame of the Vanilla-like bar, and how far its fill is away from the bar edges. Matches the bar of Minecraft's loading screen,
-     * which has a frame of one GUI pixel and a gap of one more pixel between frame and fill.
+     * The text below the progress bar. It only gets rebuilt when one of its values changes, not every frame.
      */
-    private record FrameMetrics(float border, float horizontalInset, float verticalInset) {
+    private static final class BarText {
 
-        private static FrameMetrics of(Rect rect, float pixelScale) {
-            float safeWidth = Math.max(1.0f, rect.width());
-            float safeHeight = Math.max(1.0f, rect.height());
-            float border = Math.min(Math.min(safeWidth, safeHeight) / 2.0f, pixelScale);
-            float horizontalInset = Math.min(safeWidth / 2.0f, Math.max(border, pixelScale * 2.0f));
-            float verticalInset = Math.min(safeHeight / 2.0f, Math.max(border, pixelScale * 2.0f));
-            // Tiny bars get thinner insets, so their fill stays visible
-            if (safeWidth - horizontalInset * 2.0f < 1.0f) {
-                horizontalInset = Math.min(safeWidth / 2.0f, Math.max(border, (safeWidth - 1.0f) / 2.0f));
+        @Nullable
+        private String template;
+        private int percent = -1;
+        private String phase = "";
+        private int step;
+        private int steps;
+        private int eta;
+        private String text = "";
+
+        private String get(String template, float progress, StartupStatus status) {
+            int newPercent = EarlyLoadingText.progressPercent(progress);
+            if (!template.equals(this.template) || newPercent != this.percent || !status.phase().equals(this.phase) || status.step() != this.step || status.steps() != this.steps || status.etaSeconds() != this.eta) {
+                this.template = template;
+                this.percent = newPercent;
+                this.phase = status.phase();
+                this.step = status.step();
+                this.steps = status.steps();
+                this.eta = status.etaSeconds();
+                this.text = EarlyLoadingText.sanitize(EarlyLoadingText.formatProgressText(template, progress, status));
             }
-            if (safeHeight - verticalInset * 2.0f < 1.0f) {
-                verticalInset = Math.min(safeHeight / 2.0f, Math.max(border, (safeHeight - 1.0f) / 2.0f));
-            }
-            return new FrameMetrics(border, horizontalInset, verticalInset);
+            return this.text;
         }
 
     }
