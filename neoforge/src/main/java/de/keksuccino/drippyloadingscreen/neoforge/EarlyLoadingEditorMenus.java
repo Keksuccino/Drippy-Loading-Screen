@@ -9,6 +9,7 @@ import de.keksuccino.drippyloadingscreen.earlyshared.options.WatermarkCorner;
 import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingLayout;
 import de.keksuccino.drippyloadingscreen.earlyshared.util.EarlyLoadingColors;
 import de.keksuccino.drippyloadingscreen.neoforge.EarlyLoadingEditorCanvas.EditorTexture;
+import de.keksuccino.fancymenu.util.MathUtils;
 import de.keksuccino.fancymenu.util.cycle.CommonCycles;
 import de.keksuccino.fancymenu.util.file.FileFilter;
 import de.keksuccino.fancymenu.util.file.type.FileMediaType;
@@ -34,7 +35,6 @@ import de.keksuccino.fancymenu.util.resource.resources.texture.ITexture;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
-import net.minecraft.util.Mth;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
@@ -362,7 +362,7 @@ final class EarlyLoadingEditorMenus {
 
     private static float snapTextScale(double value) {
         double snapped = Math.round(value / TEXT_SCALE_STEP) * TEXT_SCALE_STEP;
-        return (float) Mth.clamp(snapped, EarlyLoadingOptions.MIN_TEXT_SCALE, EarlyLoadingOptions.MAX_TEXT_SCALE);
+        return (float) MathUtils.clamp(snapped, EarlyLoadingOptions.MIN_TEXT_SCALE, EarlyLoadingOptions.MAX_TEXT_SCALE);
     }
 
     /**

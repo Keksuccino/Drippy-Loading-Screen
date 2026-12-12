@@ -28,15 +28,15 @@ dependencies {
     implementation "maven.modrinth:melody:${melody_version}-${minecraft_version}-fabric"
     implementation "maven.modrinth:konkrete:${konkrete_version}-${minecraft_version}-fabric"
     implementation "maven.modrinth:fancymenu:${fancymenu_version}-${fancymenu_minecraft_version}-fabric"
-    runtimeOnly "maven.modrinth:modmenu:21.0.0-beta.1"
+    runtimeOnly "maven.modrinth:modmenu:22.0.0-rc.1"
 
-    runtimeOnly "maven.modrinth:sodium:mc26.3-0.9.2-fabric" // Sodium
-    runtimeOnly "maven.modrinth:sodium-extra:mc26.3-0.9.4+fabric" // Sodium Extra
-    runtimeOnly "maven.modrinth:lithium:mc26.3-0.26.1-fabric" // Lithium
-    runtimeOnly "maven.modrinth:iris:1.11.6+26.3-fabric" // Iris
-    runtimeOnly "maven.modrinth:immediatelyfast:1.17.1+26.3-fabric" // ImmediatelyFast
+    runtimeOnly "maven.modrinth:sodium:mc26.4-0.9.4-fabric" // Sodium
+    runtimeOnly "maven.modrinth:sodium-extra:mc26.4-0.9.9+fabric" // Sodium Extra
+    runtimeOnly "maven.modrinth:lithium:mc26.4-0.27.0-fabric" // Lithium
+    runtimeOnly "maven.modrinth:iris:1.12.4+26.4-fabric" // Iris
+    runtimeOnly "maven.modrinth:immediatelyfast:1.18.0+26.4-fabric" // ImmediatelyFast
     runtimeOnly "maven.modrinth:ferrite-core:9.0.0-fabric" // FerriteCore
-    runtimeOnly "maven.modrinth:yacl:3.9.6+26.3-fabric" // YACL
+    runtimeOnly "maven.modrinth:yacl:3.9.12+26.4-fabric" // YACL
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.2"

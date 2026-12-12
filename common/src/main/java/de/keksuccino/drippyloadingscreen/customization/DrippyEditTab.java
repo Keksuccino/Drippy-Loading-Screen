@@ -21,11 +21,11 @@ import de.keksuccino.fancymenu.util.rendering.ui.tooltip.UITooltip;
 import de.keksuccino.fancymenu.util.rendering.ui.widget.button.ExtendedButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.NotNull;
@@ -72,7 +72,7 @@ public class DrippyEditTab extends ExtendedButton {
     }
 
     @Override
-    protected void extractContents(@NotNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
+    protected void extractContents(@NotNull GuiGraphicsExtractor graphics) {
 
         this.alpha = 1.0F;
 
@@ -80,22 +80,21 @@ public class DrippyEditTab extends ExtendedButton {
         if (!this.isMenuOpen() && ((menuBar == null) || !menuBar.isUserNavigatingInMenuBar())) {
             TooltipHandler.INSTANCE.addRenderTickTooltip(UITooltip.of(LocalizationUtils.splitLocalizedLines("drippyloadingscreen.edit_loading_screen.desc")), () -> this.isHovered);
         }
-        this.setX((this.isHoveredOrFocused() || this.isMenuOpen()) ? -20 : -30);
+        this.setX(this.isHighlighted() ? -20 : -30);
 
-        super.extractContents(graphics, mouseX, mouseY, partial);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, EDIT_BUTTON_TEXTURE, this.getX(), this.getY(), 0.0f, 0.0f, this.getWidth(), this.getHeight(), this.getWidth(), this.getHeight());
+        super.extractContents(graphics);
+        graphics.blit(GuiPipeline.TEXTURED, EDIT_BUTTON_TEXTURE, this.getX(), this.getY(), 0.0f, 0.0f, this.getWidth(), this.getHeight(), this.getWidth(), this.getHeight());
 
         this.menuOpenOnLastRender = this.isMenuOpen();
 
     }
 
+    /**
+     * Keeps the tab highlighted (and slid out) while its menu is open, also when the last input was a keyboard one.
+     */
     @Override
-    protected void extractBackground(@NotNull GuiGraphicsExtractor graphics, float partial) {
-        // Keeps the tab highlighted while its menu is open
-        boolean hovered = this.isHovered;
-        if (this.isMenuOpen()) this.isHovered = true;
-        super.extractBackground(graphics, partial);
-        this.isHovered = hovered;
+    public boolean isHighlighted() {
+        return this.isMenuOpen() || super.isHighlighted();
     }
 
     @Override

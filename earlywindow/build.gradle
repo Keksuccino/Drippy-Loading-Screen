@@ -33,7 +33,7 @@ repositories {
 
 def lwjglVersion = '3.4.3'
 // Match the FML and early-display LWJGL versions shipped by the selected NeoForge.
-def fancymodloader_version = '12.0.17'
+def fancymodloader_version = '13.0.0'
 // The native library of LWJGL's core module for the machine that runs the tests, because MemoryUtil needs it
 def lwjglTestNatives = {
     String os = System.getProperty('os.name').toLowerCase(Locale.ROOT)

@@ -3,14 +3,14 @@ package de.keksuccino.drippyloadingscreen.mixin.mixins.common.client;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.PipelineCache;
-import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.mojang.blaze3d.pipeline.ShaderSource;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import de.keksuccino.drippyloadingscreen.DrippyUtils;
 import de.keksuccino.fancymenu.customization.element.elements.image.ImageElement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.LoadingOverlay;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
@@ -44,7 +44,7 @@ public class MixinImageElement {
         if ((Minecraft.getInstance().gui.overlay() instanceof LoadingOverlay) && !areSmoothImageShadersAvailableDrippy()) {
             int roundedWidth = Math.max(1, Math.round(width));
             int roundedHeight = Math.max(1, Math.round(height));
-            graphics.blit(RenderPipelines.GUI_TEXTURED, texture, Math.round(x), Math.round(y), 0.0F, 0.0F, roundedWidth, roundedHeight, roundedWidth, roundedHeight);
+            graphics.blit(GuiPipeline.TEXTURED, texture, Math.round(x), Math.round(y), 0.0F, 0.0F, roundedWidth, roundedHeight, roundedWidth, roundedHeight);
             return;
         }
 

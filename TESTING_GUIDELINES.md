@@ -46,11 +46,15 @@ JAVA_HOME=$(/usr/libexec/java_home -v 25) sh offscreen_client.sh neoforge
 
 - `util/window/OffscreenTestClient` reads the environment variable. The mode only works in a development environment.
 - `MixinRenderSystem` makes SDL run the game as macOS background app, so it gets no Dock icon and can't get activated.
-- `MixinWindow` creates the game window with the `SDL_WINDOW_HIDDEN` flag, and keeps it windowed, because SDL shows fullscreen windows.
-- On NeoForge, `MixinEarlyWindowHandoff` (neoforge module) keeps the game window hidden. NeoForge creates it hidden and shows it in
+- Minecraft creates its window hidden and shows it in `Window#show()` once the game is set up. `MixinWindow` skips the `SDL_ShowWindow`
+  call there, and keeps the window windowed, because SDL shows fullscreen windows.
+- On NeoForge, `MixinEarlyWindowHandoff` (neoforge module) keeps the game window hidden too. NeoForge shows it earlier, in
   `EarlyWindowHandoff#completeWindowHandoff`, after the early loading screen handed over to Minecraft (also when there is no early loading screen).
+  `Window#show()` still runs on NeoForge afterwards, so both hooks are needed.
 - `MixinInputConstants` skips the game's mouse grab and release. SDL would move the real cursor even for the hidden window,
   for example when a test enters or leaves a world.
+- Minecraft hides the real cursor through SDL while the last input was a keyboard one, and shows it again on mouse input.
+  FancyMenu's off-screen mode (see above) skips both, so simulated key presses never hide the cursor of the user.
 
 ### Testing the early loading window
 

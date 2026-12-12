@@ -1,7 +1,7 @@
 package de.keksuccino.drippyloadingscreen.mixin.mixins.common.client;
 
 import com.mojang.blaze3d.pipeline.PipelineCache;
-import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.mojang.blaze3d.pipeline.ShaderSource;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 

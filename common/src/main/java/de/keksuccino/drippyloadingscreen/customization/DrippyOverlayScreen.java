@@ -13,9 +13,9 @@ import de.keksuccino.fancymenu.util.rendering.ui.widget.RendererWidget;
 import net.minecraft.client.Minecraft;
 import de.keksuccino.drippyloadingscreen.mixin.MixinCache;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.LoadingOverlay;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
@@ -67,8 +67,8 @@ public class DrippyOverlayScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(@NotNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
-        super.extractRenderState(graphics, mouseX, mouseY, partial);
+    public void extractRenderState(@NotNull GuiGraphicsExtractor graphics) {
+        super.extractRenderState(graphics);
         ScreenCustomizationLayer layer = ScreenCustomizationLayerHandler.getLayerOfScreen(this);
         // The hint target only exists in FancyMenu's customization overlay, and the hint is unnecessary once a layout is active.
         if (DrippyUtils.drippyCustomizationEntered && DrippyUtils.isDrippyRendering() && !DrippyUtils.isLoadingOverlayActive() && CustomizationOverlay.isOverlayVisible(this) && ((layer == null) || layer.activeLayouts.isEmpty())) {
@@ -77,7 +77,7 @@ public class DrippyOverlayScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(@NotNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
+    public void extractBackground(@NotNull GuiGraphicsExtractor graphics) {
         ScreenCustomizationLayer layer = ScreenCustomizationLayerHandler.getLayerOfScreen(this);
         boolean shouldRenderDefaultBackground = (layer == null) || layer.layoutBase.menuBackgrounds.isEmpty();
         IntSupplier supplier = AccessorMixinLoadingOverlay.getBrandBackgroundDrippy();
@@ -85,7 +85,7 @@ public class DrippyOverlayScreen extends Screen {
         if (shouldRenderDefaultBackground) {
             graphics.fill(0, 0, this.width, this.height, replaceAlpha(color, (int)(this.backgroundOpacity * 255.0F)));
         }
-        EventHandler.INSTANCE.postEvent(new RenderedScreenBackgroundEvent(this, graphics, mouseX, mouseY, partial));
+        EventHandler.INSTANCE.postEvent(new RenderedScreenBackgroundEvent(this, graphics, graphics.mouseX(), graphics.mouseY(), graphics.partialTicks()));
     }
 
     private static int replaceAlpha(int color, int alpha) {
@@ -137,8 +137,8 @@ public class DrippyOverlayScreen extends Screen {
         return new RendererWidget(logoPosX, logoPosY, logoWidthHalf * 2, logoHeightHalf * 2,
                 (graphics, mouseX, mouseY, partial, x, y, width, height, widget) -> {
                     int v = ARGB.white(((IMixinAbstractWidget)widget).getAlphaFancyMenu());
-                    graphics.blit(RenderPipelines.MOJANG_LOGO, MOJANG_STUDIOS_LOGO_LOCATION, x, y, -0.0625F, 0.0F, width / 2, height, 120, 60, 120, 120, v);
-                    graphics.blit(RenderPipelines.MOJANG_LOGO, MOJANG_STUDIOS_LOGO_LOCATION, x + (width / 2), y, 0.0625F, 60.0F, width / 2, height, 120, 60, 120, 120, v);
+                    graphics.blit(GuiPipeline.MOJANG_LOGO, MOJANG_STUDIOS_LOGO_LOCATION, x, y, -0.0625F, 0.0F, width / 2, height, 120, 60, 120, 120, v);
+                    graphics.blit(GuiPipeline.MOJANG_LOGO, MOJANG_STUDIOS_LOGO_LOCATION, x + (width / 2), y, 0.0625F, 60.0F, width / 2, height, 120, 60, 120, 120, v);
                 }
         ).setWidgetIdentifierFancyMenu("mojang_logo");
 

@@ -3,7 +3,6 @@ package de.keksuccino.drippyloadingscreen.mixin.mixins.common.client;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
 import de.keksuccino.drippyloadingscreen.GameStartupLoadingState;
 import de.keksuccino.drippyloadingscreen.platform.Services;
@@ -16,18 +15,20 @@ import de.keksuccino.fancymenu.customization.layer.ScreenCustomizationLayer;
 import de.keksuccino.fancymenu.customization.layer.ScreenCustomizationLayerHandler;
 import de.keksuccino.fancymenu.events.screen.*;
 import de.keksuccino.fancymenu.util.event.acara.EventHandler;
+import de.keksuccino.fancymenu.util.rendering.GuiMouse;
 import de.keksuccino.fancymenu.util.rendering.RenderingUtils;
 import de.keksuccino.fancymenu.util.rendering.ui.UIBase;
 import de.keksuccino.fancymenu.util.window.WindowHandler;
 import de.keksuccino.konkrete.rendering.GuiUtils;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.LoadingOverlay;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ReloadInstance;
 import net.minecraft.util.ARGB;
-import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -79,7 +80,7 @@ public class MixinLoadingOverlay {
     }
 
     @Inject(method = "extractRenderState", at = @At("RETURN"))
-    private void after_render_Drippy(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial, CallbackInfo info) {
+    private void after_extractRenderState_Drippy(GuiGraphicsExtractor graphics, CallbackInfo info) {
 
         if (this.shouldRenderVanillaDrippy()) return;
 
@@ -90,23 +91,31 @@ public class MixinLoadingOverlay {
         this.setElementsOpacityDrippy(DrippyLoadingScreen.getOptions().earlyFadeOutElements.getValue() ? this.cachedElementOpacityDrippy : this.cachedBackgroundOpacityDrippy);
         this.runMenuHandlerTaskDrippy(() -> {
 
-            EventHandler.INSTANCE.postEvent(new ScreenTickEvent.Pre(getDrippyOverlayScreen()));
-            getDrippyOverlayScreen().tick();
-            EventHandler.INSTANCE.postEvent(new ScreenTickEvent.Post(getDrippyOverlayScreen()));
+            DrippyOverlayScreen screen = getDrippyOverlayScreen();
+
+            EventHandler.INSTANCE.postEvent(new ScreenTickEvent.Pre(screen));
+            screen.tick();
+            EventHandler.INSTANCE.postEvent(new ScreenTickEvent.Post(screen));
+            // The overlay screen is no screen of the Gui, so it doesn't get the per-frame update of screens before they get extracted
+            screen.update(graphics.deltaTracker());
 
             // The overlay is laid out in its own GUI scale (see initOverlayScreenDrippy()), but the window can have another GUI scale while the overlay is active,
             // for example when a layout of the screen behind the overlay forces one. The whole GUI frame gets drawn with the projection of the window's GUI scale,
             // so the overlay gets scaled to its own GUI scale through the pose. Never also set the window's GUI scale to the overlay scale here: FancyMenu draws
             // pixel-precise stuff (like smooth image elements) with the window's GUI scale times the pose scale, which would then apply the overlay scale twice.
+            // The overlay's widgets read the mouse position from the graphics, so it gets overridden with the position in the overlay's GUI scale while the overlay renders.
             float renderScale = UIBase.calculateFixedRenderScale((float) this.cachedOverlayScaleDrippy);
-            int overlayMouseX = (int) (mouseX / renderScale);
-            int overlayMouseY = (int) (mouseY / renderScale);
+            int overlayMouseX = (int) (graphics.mouseX() / renderScale);
+            int overlayMouseY = (int) (graphics.mouseY() / renderScale);
+            float partial = graphics.partialTicks();
             graphics.pose().pushMatrix();
             try {
                 graphics.pose().scale(renderScale, renderScale);
-                EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Pre(getDrippyOverlayScreen(), graphics, overlayMouseX, overlayMouseY, partial));
-                getDrippyOverlayScreen().extractRenderStateWithTooltipAndSubtitles(graphics, overlayMouseX, overlayMouseY, partial);
-                EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Post(getDrippyOverlayScreen(), graphics, overlayMouseX, overlayMouseY, partial));
+                GuiMouse.extractWithMouse(graphics, overlayMouseX, overlayMouseY, () -> {
+                    EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Pre(screen, graphics, overlayMouseX, overlayMouseY, partial));
+                    screen.extractRenderStateWithTooltipAndSubtitles(graphics);
+                    EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Post(screen, graphics, overlayMouseX, overlayMouseY, partial));
+                });
             } finally {
                 graphics.pose().popMatrix();
             }
@@ -116,18 +125,24 @@ public class MixinLoadingOverlay {
     }
 
     /**
-     * @reason This replaces the outdated render() call with the new renderWithTooltip() call that FancyMenu hooks into for rendering events.
+     * @reason Only shows the screen behind the loading screen while it fades in when fading is enabled, and never shows tooltips of that screen.
      */
-    @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/Screen;extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"))
-    private void wrap_Screen_render_in_render_Drippy(Screen instance, GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial, Operation<Void> original) {
-        if (!DrippyLoadingScreen.getOptions().fadeInOutLoadingScreen.getValue()) return;
-        RenderingUtils.setTooltipRenderingBlocked(true);
-        original.call(instance, graphics, mouseX, mouseY, partial);
-        RenderingUtils.setTooltipRenderingBlocked(false);
+    @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/Screen;extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
+    private void wrap_extractRenderStateWithTooltipAndSubtitles_in_extractRenderState_Drippy(Screen instance, GuiGraphicsExtractor graphics, Operation<Void> original) {
+        this.extractScreenBehindOverlayDrippy(() -> original.call(instance, graphics));
     }
 
-    @Inject(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;setOverlay(Lnet/minecraft/client/gui/screens/Overlay;)V"))
-    private void beforeCloseOverlayDrippy(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo info) {
+    /**
+     * @reason Only shows the screen behind the loading screen while it fades out when fading is enabled, and never shows tooltips of that screen.
+     * While the overlay fades out, Vanilla extracts the screen in a lambda given to this call.
+     */
+    @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;extractWithoutMouse(Ljava/lang/Runnable;)V"))
+    private void wrap_extractWithoutMouse_in_extractRenderState_Drippy(GuiGraphicsExtractor instance, Runnable extraction, Operation<Void> original) {
+        this.extractScreenBehindOverlayDrippy(() -> original.call(instance, extraction));
+    }
+
+    @Inject(method = "update", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;setOverlay(Lnet/minecraft/client/gui/screens/Overlay;)V"))
+    private void before_setOverlay_in_update_Drippy(DeltaTracker deltaTracker, CallbackInfo info) {
         GameStartupLoadingState.INSTANCE.onLoadingScreenClosed();
         EventHandler.INSTANCE.postEvent(new CloseScreenEvent(drippyOverlayScreen, null));
     }
@@ -151,8 +166,8 @@ public class MixinLoadingOverlay {
         }
     }
 
-    @WrapWithCondition(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIFFIIIIIII)V"))
-    private boolean cancelOriginalLogoRenderingDrippy(GuiGraphicsExtractor instance, RenderPipeline pipeline, Identifier atlas, int x, int y, float u, float v, int width, int height, int uWidth, int vHeight, int textureWidth, int textureHeight, int color) {
+    @WrapWithCondition(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIFFIIIIIII)V"))
+    private boolean cancelOriginalLogoRenderingDrippy(GuiGraphicsExtractor instance, GuiPipeline pipeline, Identifier atlas, int x, int y, float u, float v, int width, int height, int uWidth, int vHeight, int textureWidth, int textureHeight, int color) {
         return this.shouldRenderVanillaDrippy();
     }
 
@@ -160,6 +175,17 @@ public class MixinLoadingOverlay {
     private boolean cancelBackgroundRenderingDrippy(GuiGraphicsExtractor instance, int minX, int minY, int maxX, int maxY, int color) {
         this.cachedBackgroundOpacityDrippy = DrippyLoadingScreen.getOptions().fadeInOutLoadingScreen.getValue() ? Math.min(1.0F, Math.max(0.0F, (float) ARGB.alpha(color) / 255.0F)) : 1.0F;
         return this.shouldRenderVanillaDrippy();
+    }
+
+    @Unique
+    private void extractScreenBehindOverlayDrippy(Runnable extraction) {
+        if (!DrippyLoadingScreen.getOptions().fadeInOutLoadingScreen.getValue()) return;
+        RenderingUtils.setTooltipRenderingBlocked(true);
+        try {
+            extraction.run();
+        } finally {
+            RenderingUtils.setTooltipRenderingBlocked(false);
+        }
     }
 
     @Unique
@@ -235,7 +261,7 @@ public class MixinLoadingOverlay {
         }
         long now = Util.getMillis();
         float progress = (float)(now - this.fadeInStart) / (float)LoadingOverlay.FADE_IN_TIME;
-        return Mth.clamp(progress, 0.02F, 1.0F);
+        return Math.clamp(progress, 0.02F, 1.0F);
     }
 
     @Unique

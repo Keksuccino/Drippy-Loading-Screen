@@ -20,6 +20,7 @@ import de.keksuccino.drippyloadingscreen.earlyshared.render.EarlyLoadingTextures
 import de.keksuccino.drippyloadingscreen.earlyshared.startup.StartupStatus;
 import de.keksuccino.drippyloadingscreen.neoforge.EarlyLoadingEditorCanvas.EditorTexture;
 import de.keksuccino.fancymenu.FancyMenu;
+import de.keksuccino.fancymenu.util.MathUtils;
 import de.keksuccino.fancymenu.util.file.type.FileMediaType;
 import de.keksuccino.fancymenu.util.rendering.ui.UIBase;
 import de.keksuccino.fancymenu.util.rendering.ui.contextmenu.v2.ContextMenu;
@@ -167,7 +168,7 @@ public class EarlyLoadingEditorScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(@NotNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(@NotNull GuiGraphicsExtractor graphics) {
         if (this.canvas == null) {
             return;
         }
@@ -184,28 +185,29 @@ public class EarlyLoadingEditorScreen extends Screen {
         // The grid sits between the background and the elements
         this.layout = this.renderer.render(this.canvas, frame, () -> renderEditorGrid(graphics, backgroundColor));
 
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
         renderPlaceholders(graphics);
         renderSnapGuides(graphics);
         renderElementHoverIndicators(graphics, mouseX, mouseY);
         renderGestureHint(graphics);
         updateCursorForResizeHandles(mouseX, mouseY);
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(graphics);
     }
 
     @Override
-    public void extractBackground(@NotNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(@NotNull GuiGraphicsExtractor graphics) {
         // The preview renders its own background
     }
 
     @Override
     public boolean mouseClicked(@NotNull MouseButtonEvent event, boolean isDoubleClick) {
-        int button = event.button();
         double mouseX = event.x();
         double mouseY = event.y();
         if (super.mouseClicked(event, isDoubleClick)) {
             return true;
         }
-        if (button == 0) {
+        if (event.isLeftMouse()) {
             if (tryBeginResize(mouseX, mouseY)) {
                 return true;
             }
@@ -220,10 +222,10 @@ public class EarlyLoadingEditorScreen extends Screen {
             }
             setSelectedElement(null);
         }
-        if (button == 1 && openContextMenuAt(mouseX, mouseY)) {
+        if (event.isRightMouse() && openContextMenuAt(mouseX, mouseY)) {
             return true;
         }
-        if (button == 0 && !isAnyContextMenuHovered()) {
+        if (event.isLeftMouse() && !isAnyContextMenuHovered()) {
             closeAllContextMenus();
         }
         return false;
@@ -231,7 +233,7 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Override
     public boolean mouseDragged(@NotNull MouseButtonEvent event, double dragX, double dragY) {
-        if (event.button() == 0) {
+        if (event.isLeftMouse()) {
             if (this.activeResize != null) {
                 handleResizeDrag(event.x(), event.y(), event.hasShiftDown(), !event.hasAltDown());
                 return true;
@@ -247,7 +249,7 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(@NotNull MouseButtonEvent event) {
-        if (event.button() == 0 && (this.activeResize != null || this.activeMove != null || this.pendingMove != null)) {
+        if (event.isLeftMouse() && (this.activeResize != null || this.activeMove != null || this.pendingMove != null)) {
             this.activeResize = null;
             this.activeMove = null;
             this.pendingMove = null;
@@ -951,8 +953,8 @@ public class EarlyLoadingEditorScreen extends Screen {
             return;
         }
         this.snapGuides.clear();
-        float x = Mth.clamp((float) mouseX, 0.0f, this.layout.width());
-        float y = Mth.clamp((float) mouseY, 0.0f, this.layout.height());
+        float x = MathUtils.clamp((float) mouseX, 0.0f, this.layout.width());
+        float y = MathUtils.clamp((float) mouseY, 0.0f, this.layout.height());
         if (snap && !keepAspectRatio) {
             if (session.handle().adjustsLeft() || session.handle().adjustsRight()) {
                 x = snapToGuide(x, verticalGuides(session.element()), true);
@@ -1004,12 +1006,12 @@ public class EarlyLoadingEditorScreen extends Screen {
         } else {
             width = height * aspect;
         }
-        width = Mth.clamp(width, MIN_RESIZE_SIZE, this.layout.width());
-        height = Mth.clamp(height, MIN_RESIZE_SIZE, this.layout.height());
+        width = MathUtils.clamp(width, MIN_RESIZE_SIZE, this.layout.width());
+        height = MathUtils.clamp(height, MIN_RESIZE_SIZE, this.layout.height());
         float x = handle.adjustsLeft() ? rect.right() - width : (handle.adjustsRight() ? rect.x() : rect.x() + (rect.width() - width) / 2.0f);
         float y = handle.adjustsTop() ? rect.bottom() - height : (handle.adjustsBottom() ? rect.y() : rect.y() + (rect.height() - height) / 2.0f);
-        x = Mth.clamp(x, 0.0f, Math.max(0.0f, this.layout.width() - width));
-        y = Mth.clamp(y, 0.0f, Math.max(0.0f, this.layout.height() - height));
+        x = MathUtils.clamp(x, 0.0f, Math.max(0.0f, this.layout.width() - width));
+        y = MathUtils.clamp(y, 0.0f, Math.max(0.0f, this.layout.height() - height));
         return new Rect(x, y, width, height);
     }
 
@@ -1019,8 +1021,8 @@ public class EarlyLoadingEditorScreen extends Screen {
             return;
         }
         this.snapGuides.clear();
-        float left = Mth.clamp((float) mouseX - session.grabOffsetX(), 0.0f, Math.max(0.0f, this.layout.width() - session.width()));
-        float top = Mth.clamp((float) mouseY - session.grabOffsetY(), 0.0f, Math.max(0.0f, this.layout.height() - session.height()));
+        float left = MathUtils.clamp((float) mouseX - session.grabOffsetX(), 0.0f, Math.max(0.0f, this.layout.width() - session.width()));
+        float top = MathUtils.clamp((float) mouseY - session.grabOffsetY(), 0.0f, Math.max(0.0f, this.layout.height() - session.height()));
         if (snap) {
             left += snapOffset(new float[]{left, left + centerOffset(session.width()), left + session.width()}, verticalGuides(session.element()), true);
             top += snapOffset(new float[]{top, top + centerOffset(session.height()), top + session.height()}, horizontalGuides(session.element()), false);
