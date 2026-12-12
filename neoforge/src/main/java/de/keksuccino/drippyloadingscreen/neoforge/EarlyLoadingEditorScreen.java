@@ -1,5 +1,6 @@
 package de.keksuccino.drippyloadingscreen.neoforge;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.math.Axis;
 import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
@@ -206,7 +207,7 @@ public class EarlyLoadingEditorScreen extends Screen {
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
-        if (button == 0) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             if (tryBeginResize(mouseX, mouseY)) {
                 return true;
             }
@@ -221,10 +222,10 @@ public class EarlyLoadingEditorScreen extends Screen {
             }
             setSelectedElement(null);
         }
-        if (button == 1 && openContextMenuAt(mouseX, mouseY)) {
+        if (button == InputConstants.MOUSE_BUTTON_RIGHT && openContextMenuAt(mouseX, mouseY)) {
             return true;
         }
-        if (button == 0 && !isAnyContextMenuHovered()) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && !isAnyContextMenuHovered()) {
             closeAllContextMenus();
         }
         return false;
@@ -232,7 +233,7 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (button == 0) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             if (this.activeResize != null) {
                 handleResizeDrag(mouseX, mouseY, Screen.hasShiftDown(), !Screen.hasAltDown());
                 return true;
@@ -248,7 +249,7 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button == 0 && (this.activeResize != null || this.activeMove != null || this.pendingMove != null)) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && (this.activeResize != null || this.activeMove != null || this.pendingMove != null)) {
             this.activeResize = null;
             this.activeMove = null;
             this.pendingMove = null;
