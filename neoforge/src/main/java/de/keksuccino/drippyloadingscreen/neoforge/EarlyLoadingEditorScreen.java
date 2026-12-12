@@ -1,5 +1,6 @@
 package de.keksuccino.drippyloadingscreen.neoforge;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import de.keksuccino.drippyloadingscreen.DrippyLoadingScreen;
 import de.keksuccino.drippyloadingscreen.Options;
 import de.keksuccino.drippyloadingscreen.earlyshared.indicator.UsageIndicatorType;
@@ -206,7 +207,7 @@ public class EarlyLoadingEditorScreen extends Screen {
         if (super.mouseClicked(event, isDoubleClick)) {
             return true;
         }
-        if (button == 0) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             if (tryBeginResize(mouseX, mouseY)) {
                 return true;
             }
@@ -221,10 +222,10 @@ public class EarlyLoadingEditorScreen extends Screen {
             }
             setSelectedElement(null);
         }
-        if (button == 1 && openContextMenuAt(mouseX, mouseY)) {
+        if (button == InputConstants.MOUSE_BUTTON_RIGHT && openContextMenuAt(mouseX, mouseY)) {
             return true;
         }
-        if (button == 0 && !isAnyContextMenuHovered()) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && !isAnyContextMenuHovered()) {
             closeAllContextMenus();
         }
         return false;
@@ -232,7 +233,7 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Override
     public boolean mouseDragged(@NotNull MouseButtonEvent event, double dragX, double dragY) {
-        if (event.button() == 0) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             if (this.activeResize != null) {
                 handleResizeDrag(event.x(), event.y(), event.hasShiftDown(), !event.hasAltDown());
                 return true;
@@ -248,7 +249,7 @@ public class EarlyLoadingEditorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(@NotNull MouseButtonEvent event) {
-        if (event.button() == 0 && (this.activeResize != null || this.activeMove != null || this.pendingMove != null)) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && (this.activeResize != null || this.activeMove != null || this.pendingMove != null)) {
             this.activeResize = null;
             this.activeMove = null;
             this.pendingMove = null;
