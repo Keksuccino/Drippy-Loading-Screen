@@ -249,7 +249,9 @@ The texture classes are gone: `AbstractTexture`, `SimpleTexture`, `DynamicTextur
 - A screen that a mod extracts itself, without it being `gui.screen()` (like Drippy's loading screen overlay), doesn't get the new per-frame
   `Screen#update(DeltaTracker)` from `Gui#update`, so call `screen.update(graphics.deltaTracker())` yourself before extracting it.
   To give its widgets a mouse position of their own (for example in another GUI scale), FancyMenu addons can use
-  `GuiMouse.extractWithMouse(graphics, mouseX, mouseY, runnable)`.
+  `GuiMouse.extractWithMouse(graphics, mouseX, mouseY, runnable)`. FancyMenu fires `RenderScreenEvent.Pre`/`Post` and `RenderedScreenBackgroundEvent`
+  inside `Screen#extractRenderStateWithTooltipAndSubtitles` for every screen, so code that extracts a screen through it must not fire them too,
+  or the screen's layout renders twice per frame.
 - `LevelLoadingScreen.extractChunksForRendering(...)` got a `boolean showCenter` parameter.
 - The Pause screen's "Player Reporting" button is "Other Players" now (`menu.other_players`), and its disconnect and quit buttons are `DraftIconButton`s.
 - `Gui#setScreen` sets the last input type to `MOUSE` (was `NONE`) when no screen was open, and only clears the old screen's focus when its
@@ -292,7 +294,9 @@ The texture classes are gone: `AbstractTexture`, `SimpleTexture`, `DynamicTextur
   (like Konkrete's `MouseInput`), or read the key mappings (`options.keyAttack.isDown()`).
 - `MouseButtonInfo` got `isLeftMouse()`, `isMiddleMouse()`, `isRightMouse()`, `isMouse4()` and `isMouse5()` (SDL button numbers 1 to 5).
   Mouse buttons are SDL numbers since 26.3 (`InputConstants.MOUSE_BUTTON_LEFT` is `1`, `RIGHT` is `3`), so old checks like `event.button() == 0`
-  for the left and `== 1` for the right button are broken (a left click looks like a right click). Use `event.isLeftMouse()` / `isRightMouse()`.
+  for the left and `== 1` for the right button are broken (a left click looks like a right click). Use `event.isLeftMouse()` / `isRightMouse()`,
+  or compare with `InputConstants.MOUSE_BUTTON_LEFT` / `MOUSE_BUTTON_RIGHT`, which also works on older versions (Drippy does that to keep its
+  branches alike).
 - `MouseHandler#onDrop(handle, paths)` is now `onDrop(paths)`, and `SDLEventHandler#handleDropCompleteEvent()` has no parameter anymore.
 - New `InputType.KEYBOARD_SELECTION`. While the last input type is a keyboard one, `MouseHandler#onInputTypeChanged` hides the cursor
   through SDL. Moving the mouse more than 7 GUI pixels in a screen, clicking or scrolling switches back to `MOUSE`.
