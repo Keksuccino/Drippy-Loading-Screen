@@ -6,9 +6,7 @@ import de.keksuccino.fancymenu.customization.ScreenCustomization;
 import de.keksuccino.fancymenu.customization.layer.ScreenCustomizationLayer;
 import de.keksuccino.fancymenu.customization.layer.ScreenCustomizationLayerHandler;
 import de.keksuccino.fancymenu.customization.overlay.CustomizationOverlay;
-import de.keksuccino.fancymenu.events.screen.RenderedScreenBackgroundEvent;
 import de.keksuccino.fancymenu.mixin.mixins.common.client.IMixinAbstractWidget;
-import de.keksuccino.fancymenu.util.event.acara.EventHandler;
 import de.keksuccino.fancymenu.util.rendering.ui.widget.RendererWidget;
 import net.minecraft.client.Minecraft;
 import de.keksuccino.drippyloadingscreen.mixin.MixinCache;
@@ -86,7 +84,8 @@ public class DrippyOverlayScreen extends Screen {
         if (shouldRenderDefaultBackground) {
             graphics.fill(0, 0, this.width, this.height, replaceAlpha(color, (int)(this.backgroundOpacity * 255.0F)));
         }
-        EventHandler.INSTANCE.postEvent(new RenderedScreenBackgroundEvent(this, graphics, mouseX, mouseY, partial));
+        // FancyMenu fires the RenderedScreenBackgroundEvent right after this method (it wraps the call in Screen#extractRenderStateWithTooltipAndSubtitles),
+        // so firing it here too would render the background of the layout twice.
     }
 
     private static int replaceAlpha(int color, int alpha) {

@@ -103,9 +103,9 @@ public class MixinLoadingOverlay {
             graphics.pose().pushMatrix();
             try {
                 graphics.pose().scale(renderScale, renderScale);
-                EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Pre(getDrippyOverlayScreen(), graphics, overlayMouseX, overlayMouseY, partial));
+                // FancyMenu fires the render events of the overlay screen inside this call, like for every other screen,
+                // so firing them here too would render the layout twice.
                 getDrippyOverlayScreen().extractRenderStateWithTooltipAndSubtitles(graphics, overlayMouseX, overlayMouseY, partial);
-                EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Post(getDrippyOverlayScreen(), graphics, overlayMouseX, overlayMouseY, partial));
             } finally {
                 graphics.pose().popMatrix();
             }
