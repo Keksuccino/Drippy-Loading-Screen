@@ -107,15 +107,12 @@ public class MixinLoadingOverlay {
             float renderScale = UIBase.calculateFixedRenderScale((float) this.cachedOverlayScaleDrippy);
             int overlayMouseX = (int) (graphics.mouseX() / renderScale);
             int overlayMouseY = (int) (graphics.mouseY() / renderScale);
-            float partial = graphics.partialTicks();
             graphics.pose().pushMatrix();
             try {
                 graphics.pose().scale(renderScale, renderScale);
-                GuiMouse.extractWithMouse(graphics, overlayMouseX, overlayMouseY, () -> {
-                    EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Pre(screen, graphics, overlayMouseX, overlayMouseY, partial));
-                    screen.extractRenderStateWithTooltipAndSubtitles(graphics);
-                    EventHandler.INSTANCE.postEvent(new RenderScreenEvent.Post(screen, graphics, overlayMouseX, overlayMouseY, partial));
-                });
+                // FancyMenu fires the render events of the overlay screen inside this call, like for every other screen,
+                // so firing them here too would render the layout twice.
+                GuiMouse.extractWithMouse(graphics, overlayMouseX, overlayMouseY, () -> screen.extractRenderStateWithTooltipAndSubtitles(graphics));
             } finally {
                 graphics.pose().popMatrix();
             }
